@@ -1,0 +1,259 @@
+package com.cyberteamhelp.kaliterminal
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.*
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.net.Uri
+import android.os.*
+import android.provider.Settings
+import android.view.Gravity
+import android.webkit.*
+import android.widget.FrameLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import org.json.JSONObject
+import java.net.InetSocketAddress
+import java.net.Socket
+
+/** Visible foreground keep-alive: notification always shown, Stop action inside it. No covert behaviour. */
+class KeepAliveService : Service() {
+    private val handler = Handler(Looper.getMainLooper())
+    private var startedAt = 0L
+    private val tick = object : Runnable {
+        override fun run() {
+            val mins = (SystemClock.elapsedRealtime() - startedAt) / 60000
+            val nm = getSystemService(NotificationManager::class.java)
+            nm.notify(7, buildNotification("Kali/Termux session guard চলছে · $mins মিনিট"))
+            handler.postDelayed(this, 60000)
+        }
+    }
+    override fun onBind(intent: Intent?) = null
+    override fun onCreate() {
+        super.onCreate()
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("keepalive", "CTH Kali Keep-Alive", NotificationManager.IMPORTANCE_LOW))
+    }
+    private fun buildNotification(text: String): android.app.Notification {
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val stop = PendingIntent.getService(this, 1, Intent(this, KeepAliveService::class.java).setAction("STOP"), PendingIntent.FLAG_IMMUTABLE)
+        return NotificationCompat.Builder(this, "keepalive")
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle("🐉 CTH Kali Terminal — Keep-Alive ON")
+            .setContentText(text).setOngoing(true).setContentIntent(open)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stop).build()
+    }
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == "STOP") {
+            getSharedPreferences("cth", MODE_PRIVATE).edit().putBoolean("keep", false).apply()
+            handler.removeCallbacks(tick); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); return START_NOT_STICKY
+        }
+        getSharedPreferences("cth", MODE_PRIVATE).edit().putBoolean("keep", true).apply()
+        startedAt = SystemClock.elapsedRealtime()
+        try {
+            if (Build.VERSION.SDK_INT >= 34)
+                startForeground(7, buildNotification("Kali/Termux session guard চলছে"),
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            else startForeground(7, buildNotification("Kali/Termux session guard চলছে"))
+        } catch (e: Exception) { startForeground(7, buildNotification("Kali/Termux session guard চলছে")) }
+        handler.removeCallbacks(tick); handler.postDelayed(tick, 60000)
+        return START_STICKY
+    }
+    override fun onDestroy() { handler.removeCallbacks(tick); super.onDestroy() }
+}
+
+/** Restarts keep-alive after reboot ONLY if the user had turned it on (visible notification returns). */
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(c: Context, i: Intent) {
+        if (i.action == Intent.ACTION_BOOT_COMPLETED &&
+            c.getSharedPreferences("cth", Context.MODE_PRIVATE).getBoolean("keep", false)) {
+            try { ContextCompat.startForegroundService(c, Intent(c, KeepAliveService::class.java)) } catch (_: Exception) {}
+        }
+    }
+}
+
+class MainActivity : AppCompatActivity() {
+    private lateinit var web: WebView
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(b: Bundle?) {
+        super.onCreate(b)
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 5)
+        web = WebView(this)
+        web.settings.javaScriptEnabled = true; web.settings.domStorageEnabled = true
+        web.settings.useWideViewPort = true; web.settings.loadWithOverviewMode = false; web.settings.textZoom = 100
+        web.addJavascriptInterface(Bridge(), "CTHNative")
+        val frame = FrameLayout(this); frame.addView(web, FrameLayout.LayoutParams(-1, -1))
+        val splash = TextView(this).apply {
+            text = "🐉\nCTH KALI TERMINAL\nMEHEBUB HASAN SHIMUL · CYBER TEAM HELP"
+            gravity = Gravity.CENTER; textSize = 24f; setTextColor(Color.WHITE); setBackgroundColor(Color.rgb(2, 11, 24))
+        }
+        frame.addView(splash, FrameLayout.LayoutParams(-1, -1)); setContentView(frame)
+        web.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(v: WebView?, u: String?) {
+                splash.animate().alpha(0f).setDuration(400).withEndAction { frame.removeView(splash) }.start()
+            }
+        }
+        web.loadUrl("file:///android_asset/index.html")
+    }
+    override fun onBackPressed() { if (::web.isInitialized && web.canGoBack()) web.goBack() else super.onBackPressed() }
+
+    private fun installed(pkg: String) = try { packageManager.getPackageInfo(pkg, 0); true } catch (_: Exception) { false }
+    private fun toast(t: String) = runOnUiThread { Toast.makeText(this, t, Toast.LENGTH_LONG).show() }
+
+    inner class Bridge {
+        @JavascriptInterface fun status(): String = JSONObject()
+            .put("termux", installed("com.termux"))
+            .put("bvnc", installed("com.iiordanov.freebVNC") || installed("com.iiordanov.bVNC"))
+            .put("keep", getSharedPreferences("cth", MODE_PRIVATE).getBoolean("keep", false)).toString()
+
+        @JavascriptInterface fun keepAlive(on: Boolean): String {
+            return if (on) {
+                ContextCompat.startForegroundService(this@MainActivity, Intent(this@MainActivity, KeepAliveService::class.java))
+                "Keep-Alive ON — উপরে নোটিফিকেশন দেখো, সেখান থেকে Stop করা যাবে"
+            } else {
+                startService(Intent(this@MainActivity, KeepAliveService::class.java).setAction("STOP"))
+                "Keep-Alive OFF"
+            }
+        }
+        @JavascriptInterface fun copy(t: String) {
+            val cm = getSystemService(ClipboardManager::class.java)
+            cm.setPrimaryClip(ClipData.newPlainText("cth", t)); toast("কপি হয়েছে 📋")
+        }
+        @JavascriptInterface fun action(a: String): String {
+            when (a) {
+                "openTermux" -> {
+                    val i = packageManager.getLaunchIntentForPackage("com.termux")
+                    if (i != null) { startActivity(i); return "Termux খুলছে…" }
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://f-droid.org/packages/com.termux/")))
+                    return "Termux নেই — F-Droid পেজ খুললাম (Play Store সংস্করণ পুরনো, নিও না)"
+                }
+                "openVnc" -> { startActivity(Intent(this@MainActivity, VncActivity::class.java)); return "Built-in VNC খুলছে — KeX পাসওয়ার্ড দাও" }
+                "openBvnc" -> {
+                    for (p in listOf("com.iiordanov.freebVNC", "com.iiordanov.bVNC")) {
+                        val i = packageManager.getLaunchIntentForPackage(p)
+                        if (i != null) { startActivity(i); return "bVNC খুলছে — 127.0.0.1 : 5901 · user kali" }
+                    }
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.iiordanov.freebVNC")))
+                    return "bVNC নেই — Store পেজ খুললাম"
+                }
+                "battery" -> {
+                    try {
+                        startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                            Uri.parse("package:$packageName")))
+                    } catch (_: Exception) { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+                    return "Allow দাও — তারপর Termux-এর জন্যও Settings থেকে No restrictions করো"
+                }
+                "autostart" -> {
+                    // Xiaomi/HyperOS autostart screen, fallback to app settings
+                    val tries = listOf(
+                        Intent().setComponent(ComponentName("com.miui.securitycenter",
+                            "com.miui.permcenter.autostart.AutoStartManagementActivity")),
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                    for (i in tries) try { startActivity(i); return "Autostart-এ CTH Kali Terminal + Termux ON করো" } catch (_: Exception) {}
+                    return "Settings → Apps → Autostart থেকে ON করো"
+                }
+            }
+            return "unknown"
+        }
+        @JavascriptInterface fun startDownload(): String {
+            if (DownloadState.stage == "downloading") return "ডাউনলোড ইতিমধ্যে চলছে"
+            ContextCompat.startForegroundService(this@MainActivity,
+                Intent(this@MainActivity, DownloadService::class.java))
+            return "rootfs ডাউনলোড শুরু — নোটিফিকেশনেও প্রগ্রেস দেখবে"
+        }
+        @JavascriptInterface fun downloadStatus(): String = DownloadState.json()
+        @JavascriptInterface fun cancelDownload(): String {
+            DownloadState.cancelRequested = true; return "বাতিল হচ্ছে…"
+        }
+        /** True when the KeX VNC server is listening on 127.0.0.1:5901. */
+        @JavascriptInterface fun portOpen(): Boolean = try {
+            Socket().use { it.connect(InetSocketAddress("127.0.0.1", 5901), 900); true }
+        } catch (_: Exception) { false }
+
+        @JavascriptInterface fun openVncAuto(password: String): String {
+            val i = Intent(this@MainActivity, VncActivity::class.java)
+            i.putExtra("password", password); i.putExtra("auto", true)
+            startActivity(i); return "Kali ডেস্কটপ খুলছে 🖥️"
+        }
+
+        /**
+         * Full auto install in Termux: uses the rootfs this app already downloaded
+         * (so the official installer does not download it again), answers its
+         * prompts (Full edition, keep existing files), sets the KeX password the
+         * user typed in the app, starts KeX and waits for port 5901.
+         */
+        @JavascriptInterface fun runAutoInstall(password: String): String {
+            if (!password.matches(Regex("[A-Za-z0-9]{6,8}")))
+                return "KeX পাসওয়ার্ড ৬–৮ অক্ষরের ইংরেজি/সংখ্যা দাও"
+            if (!installed("com.termux")) return "আগে Termux (F-Droid) ইনস্টল করো"
+            val name = DownloadState.rootfsName()
+            val answers = "1\n" + "n\n".repeat(20)
+            val script = """
+                echo '=== CTH Kali Auto Install ==='
+                termux-setup-storage || true
+                mkdir -p ~/.termux
+                grep -q allow-external-apps ~/.termux/termux.properties 2>/dev/null || echo 'allow-external-apps=true' >> ~/.termux/termux.properties
+                pkg update -y
+                pkg install -y wget proot tar axel
+                SRC="${'$'}HOME/storage/downloads/CTH-Kali/$name"
+                [ -f "${'$'}SRC" ] || SRC="/sdcard/Download/CTH-Kali/$name"
+                if [ -f "${'$'}SRC" ]; then mv -f "${'$'}SRC" "${'$'}HOME/$name"; echo '[CTH] rootfs Termux-এ নেওয়া হয়েছে'; fi
+                wget -O install-nethunter-termux https://offs.ec/2MceZWr && chmod +x install-nethunter-termux
+                printf '$answers' | ./install-nethunter-termux
+                printf '%s\n%s\nn\n' '$password' '$password' | nethunter kex passwd
+                nethunter kex stop || true
+                nohup nethunter kex > "${'$'}HOME/kex.log" 2>&1 &
+                for i in ${'$'}(seq 1 90); do
+                  if (echo > /dev/tcp/127.0.0.1/5901) 2>/dev/null; then echo '[CTH] KEX_READY - CTH অ্যাপে ফিরে যাও, ডেস্কটপ নিজে খুলবে'; break; fi
+                  sleep 2
+                done
+                echo '=== CTH Kali Auto Install শেষ ==='
+            """.trimIndent()
+            return sendToTermux(script)
+        }
+
+        /** Sends a fixed, allowlisted command to Termux via its official RUN_COMMAND intent. */
+        @JavascriptInterface fun runTermux(key: String): String {
+            val script = when (key) {
+                "install" -> "pkg update -y && pkg install -y wget && wget -O install-nethunter-termux https://offs.ec/2MceZWr && chmod +x install-nethunter-termux && ./install-nethunter-termux"
+                "kexPasswd" -> "nethunter kex passwd"
+                "kexStart" -> "nethunter kex & sleep 2; echo 'KeX ready: bVNC 127.0.0.1:5901 user kali'"
+                "kexStop" -> "nethunter kex stop"
+                "kali" -> "nethunter"
+                "kaliRoot" -> "nethunter -r"
+                else -> return "unknown command"
+            }
+            return sendToTermux(script)
+        }
+
+        private fun sendToTermux(script: String): String {
+            if (!installed("com.termux")) return "আগে Termux (F-Droid) ইনস্টল করো"
+            return try {
+                val i = Intent().apply {
+                    component = ComponentName("com.termux", "com.termux.app.RunCommandService")
+                    action = "com.termux.RUN_COMMAND"
+                    putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/bash")
+                    putExtra("com.termux.RUN_COMMAND_ARGUMENTS", arrayOf("-c", script))
+                    putExtra("com.termux.RUN_COMMAND_WORKDIR", "/data/data/com.termux/files/home")
+                    putExtra("com.termux.RUN_COMMAND_BACKGROUND", false)
+                    putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", "0")
+                }
+                startService(i)
+                "Termux-এ পাঠানো হয়েছে — Termux খুলে দেখো। যদি কিছু না হয়, উপরের allow-external-apps কমান্ডটা আগে Termux-এ চালাও।"
+            } catch (e: Exception) {
+                "Termux কমান্ড নেয়নি (${e.message}) — allow-external-apps চালু করে আবার চেষ্টা করো, অথবা কমান্ড কপি করে নিজে চালাও"
+            }
+        }
+    }
+}
