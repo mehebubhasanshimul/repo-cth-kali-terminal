@@ -31,9 +31,14 @@ input.pass{width:100%;padding:13px;border-radius:12px;border:1px solid #1e7a3a;b
 .matrix{font-size:11px;color:#1f7a3a;letter-spacing:3px;white-space:nowrap;overflow:hidden;animation:slide 6s linear infinite}
 @keyframes slide{from{transform:translateX(4%)}to{transform:translateX(-4%)}}
 @media (prefers-reduced-motion:reduce){.ring .drag,.bar i,.matrix{animation:none}}
+
+#updWrap{position:fixed;inset:0;background:rgba(0,0,0,.72);display:none;align-items:center;justify-content:center;z-index:1000;padding:18px}
+#updCard{max-width:380px;width:100%;max-height:82dvh;overflow:auto;background:linear-gradient(160deg,#06281a,#04101f);border:1px solid #3dff7a;border-radius:20px;padding:20px;text-align:center;box-shadow:0 0 40px rgba(61,255,122,.45);animation:pop .35s ease}
+@keyframes pop{from{transform:scale(.85);opacity:0}to{transform:scale(1);opacity:1}}
+#updCard .rocket{font-size:44px;animation:bob 1.4s ease-in-out infinite}
 footer{position:fixed;left:0;right:0;bottom:0;background:#020b18ee;padding:10px;text-align:center;font-size:11px;color:#8fd8ff;border-top:1px solid #14532d}
 </style></head><body>
-<h1>🐉 CTH KALI TERMINAL</h1><div class="sub">MEHEBUB HASAN SHIMUL · CYBER TEAM HELP · v1.1.0</div>
+<h1>🐉 CTH KALI TERMINAL</h1><div class="sub">MEHEBUB HASAN SHIMUL · CYBER TEAM HELP · v1.2.0</div>
 <div><span class="badge" id="bTermux">Termux: চেক হচ্ছে…</span><span class="badge" id="bBvnc">bVNC: চেক হচ্ছে…</span><span class="badge" id="bKeep">Keep-Alive: OFF</span></div>
 
 
@@ -109,6 +114,18 @@ $ শুধু নিজের ডিভাইস / অনুমোদিত ল
 <li>Rootless Kali = proot পরিবেশ; আসল kernel/root নয়। Monitor mode, WiFi injection, BadUSB চলবে না।</li>
 <li>Keep-Alive Android-কে অনুরোধ করে, গ্যারান্টি নয় — Battery No restrictions + Autostart + Recent lock সবচেয়ে জরুরি।</li>
 <li>টুলস শুধু নিজের/অনুমোদিত সিস্টেমে পরীক্ষার জন্য।</li></ul></div>
+
+<div id="updWrap"><div id="updCard">
+<div class="rocket">🚀</div>
+<b style="color:#3dff7a;font-size:19px">নতুন আপডেট এসেছে!</b>
+<p id="updVer" style="font-size:14px;line-height:1.6"></p>
+<p id="updNotes" style="font-size:12.5px;color:#8fd8ff;line-height:1.6;white-space:pre-wrap"></p>
+<div class="bar"><i id="updBar"></i></div>
+<div id="updMsg" style="font-size:12.5px;color:#ffd54f;min-height:18px"></div>
+<button class="big" id="updBtn" onclick="startUpdate()">⬇️ ডাউনলোড + ইনস্টল</button>
+<button class="alt" onclick="laterUpdate()">পরে করবো</button>
+<p style="font-size:11.5px;color:#8fd8ff">একই অ্যাপের উপর আপডেট হবে — আনইনস্টল লাগবে না, ডাটা থাকবে।</p>
+</div></div>
 <footer>CTH KALI TERMINAL · MEHEBUB HASAN SHIMUL · CYBER TEAM HELP</footer>
 <script>
 const B=window.CTHNative;
@@ -189,6 +206,39 @@ function demoRun(){
     if(p>=60)setStep(2);if(p>=100){clearInterval(demoT);setStep(3)}},180);
 }
 if(new URLSearchParams(location.search).get('demo'))demoRun();
+
+
+// ---- Update popup: ONLY when a newer release exists ----
+let updInfo=null, updTimer=null;
+function verCmp(a,b){const pa=a.replace(/^v/,'').split('.').map(Number),pb=b.replace(/^v/,'').split('.').map(Number);
+  for(let i=0;i<3;i++){if((pa[i]||0)>(pb[i]||0))return 1;if((pa[i]||0)<(pb[i]||0))return -1}return 0}
+function checkForUpdate(){
+  if(!(B&&B.checkUpdate))return;
+  setTimeout(()=>{try{
+    const r=JSON.parse(B.checkUpdate());
+    if(r.error||!r.tag||!r.apk)return;
+    const cur=r.current||B.appVersion();
+    if(verCmp(r.tag,cur)<=0)return;               // latest -> no popup, ever
+    const snooze=+localStorage.getItem('updSnooze_'+r.tag)||0;
+    if(Date.now()-snooze<24*3600*1000)return;      // "পরে" = 24h quiet for this version
+    updInfo=r;
+    $('updVer').textContent="তোমার ভার্শন v"+cur+" → নতুন "+r.tag;
+    $('updNotes').textContent=(r.notes||"").slice(0,300);
+    $('updWrap').style.display="flex";
+  }catch(e){}},1200);
+}
+function laterUpdate(){if(updInfo)localStorage.setItem('updSnooze_'+updInfo.tag,Date.now());$('updWrap').style.display="none"}
+function startUpdate(){
+  if(!updInfo)return;
+  $('updBtn').disabled=true;$('updMsg').textContent=B.downloadUpdate(updInfo.apk);
+  clearInterval(updTimer);
+  updTimer=setInterval(()=>{try{const u=JSON.parse(B.updateStatus());
+    $('updBar').style.width=(u.percent||0)+"%";
+    $('updMsg').textContent=u.message+" ("+(u.percent||0)+"%)";
+    if(u.stage==="installing"||u.stage==="error"){clearInterval(updTimer);$('updBtn').disabled=false}
+  }catch(e){}},600);
+}
+checkForUpdate();
 
 refresh();setInterval(refresh,4000);
 </script></body></html>

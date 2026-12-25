@@ -24,6 +24,12 @@ import androidx.core.content.ContextCompat
 import org.json.JSONObject
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import androidx.core.content.FileProvider
+import kotlin.concurrent.thread
 
 /** Visible foreground keep-alive: notification always shown, Stop action inside it. No covert behaviour. */
 class KeepAliveService : Service() {
@@ -166,6 +172,78 @@ class MainActivity : AppCompatActivity() {
             }
             return "unknown"
         }
+        @JavascriptInterface fun appVersion(): String = try {
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "1.2.0"
+        } catch (_: Exception) { "1.2.0" }
+
+        /** Latest GitHub release; UI shows popup ONLY if newer than installed. */
+        @JavascriptInterface fun checkUpdate(): String {
+            return try {
+                val conn = (URL("https://api.github.com/repos/mehebubhasanshimul/repo-cth-kali-terminal/releases/latest")
+                    .openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 8000; readTimeout = 8000
+                    setRequestProperty("Accept", "application/vnd.github+json")
+                    setRequestProperty("User-Agent", "CTHKaliTerminal")
+                }
+                if (conn.responseCode != 200) return JSONObject().put("error", "http " + conn.responseCode).toString()
+                val j = JSONObject(conn.inputStream.bufferedReader().readText())
+                var apk = ""
+                val assets = j.optJSONArray("assets")
+                if (assets != null) for (i in 0 until assets.length()) {
+                    val a = assets.getJSONObject(i)
+                    if (a.optString("name").endsWith(".apk")) apk = a.optString("browser_download_url")
+                }
+                JSONObject().put("tag", j.optString("tag_name"))
+                    .put("name", j.optString("name"))
+                    .put("notes", j.optString("body").take(600))
+                    .put("apk", apk).put("current", appVersion()).toString()
+            } catch (e: Exception) { JSONObject().put("error", e.message ?: "network").toString() }
+        }
+
+        @JavascriptInterface fun updateStatus(): String = UpdateState.json()
+
+        /** Download the new APK (official repo only) then open the installer. */
+        @JavascriptInterface fun downloadUpdate(url: String): String {
+            val prefix = "https://github.com/mehebubhasanshimul/repo-cth-kali-terminal/releases/download/"
+            if (!url.startsWith(prefix) || !url.endsWith(".apk")) return "অফিসিয়াল APK লিংক নয়"
+            if (UpdateState.stage == "downloading") return "আপডেট ডাউনলোড চলছে"
+            UpdateState.stage = "downloading"; UpdateState.percent = 0; UpdateState.message = "নতুন APK নামছে…"
+            thread {
+                try {
+                    val dir = File(getExternalFilesDir(null), "updates").apply { mkdirs() }
+                    val out = File(dir, "cth-kali-terminal-update.apk")
+                    var conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 30000; readTimeout = 60000; instanceFollowRedirects = true
+                    }
+                    val total = conn.contentLengthLong
+                    conn.inputStream.use { input ->
+                        FileOutputStream(out).use { fos ->
+                            val buf = ByteArray(128 * 1024); var done = 0L; var n: Int
+                            while (input.read(buf).also { n = it } > 0) {
+                                fos.write(buf, 0, n); done += n
+                                if (total > 0) UpdateState.percent = (done * 100 / total).toInt()
+                            }
+                        }
+                    }
+                    val head = ByteArray(2); out.inputStream().use { it.read(head) }
+                    if (head[0] != 'P'.code.toByte() || head[1] != 'K'.code.toByte())
+                        throw IllegalStateException("APK ফাইল ঠিক নয়")
+                    UpdateState.stage = "installing"; UpdateState.percent = 100
+                    UpdateState.message = "ইনস্টলার খুলছে — Install/Update চাপো (আনইনস্টল লাগবে না)"
+                    runOnUiThread {
+                        val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", out)
+                        startActivity(Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(uri, "application/vnd.android.package-archive")
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                        })
+                    }
+                } catch (e: Exception) {
+                    UpdateState.stage = "error"; UpdateState.message = "আপডেট ব্যর্থ: ${e.message}"
+                }
+            }
+            return "নতুন APK ডাউনলোড শুরু"
+        }
+
         @JavascriptInterface fun startDownload(): String {
             if (DownloadState.stage == "downloading") return "ডাউনলোড ইতিমধ্যে চলছে"
             ContextCompat.startForegroundService(this@MainActivity,
@@ -256,4 +334,12 @@ class MainActivity : AppCompatActivity() {
             }
         }
     }
+}
+
+object UpdateState {
+    @Volatile var stage = "idle"
+    @Volatile var percent = 0
+    @Volatile var message = ""
+    fun json(): String = JSONObject().put("stage", stage).put("percent", percent)
+        .put("message", message).toString()
 }
