@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pro launcher background: deep-space radial glow behind the shield icon -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient android:type="radial" android:centerX="0.5" android:centerY="0.38"
+        android:gradientRadius="78%"
+        android:startColor="#0B3D2A" android:centerColor="#04263B" android:endColor="#020B18" />
+</shape>

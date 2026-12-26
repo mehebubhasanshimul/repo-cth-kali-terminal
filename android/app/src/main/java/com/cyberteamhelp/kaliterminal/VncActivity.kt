@@ -94,10 +94,19 @@ class VncActivity : Activity() {
         // Start-like button, Terminal shortcut, Type, Enter, live clock, Close.
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; setPadding(10, 6, 10, 6)
-            setBackgroundColor(Color.rgb(8, 24, 40))
+            setBackgroundColor(Color.rgb(3, 20, 16))
         }
         fun btn(label: String, fn: () -> Unit) = Button(this).apply {
-            text = label; textSize = 13f; setOnClickListener { fn() }
+            text = label; textSize = 13f; isAllCaps = false
+            setTextColor(Color.rgb(234, 255, 240))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 26f
+                setColor(Color.rgb(10, 42, 34))
+                setStroke(2, Color.rgb(0, 200, 120))
+            }
+            setPadding(22, 10, 22, 10)
+            val lp = LinearLayout.LayoutParams(-2, -2); lp.setMargins(4, 4, 4, 4); layoutParams = lp
+            setOnClickListener { fn() }
         }
         val clock = TextView(this).apply {
             setTextColor(Color.WHITE); textSize = 13f; setPadding(18, 14, 10, 0)
