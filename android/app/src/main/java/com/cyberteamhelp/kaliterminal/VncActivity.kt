@@ -6,6 +6,9 @@ import android.graphics.*
 import android.os.Bundle
 import android.view.MotionEvent
 import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import java.text.SimpleDateFormat
@@ -86,8 +89,29 @@ class VncActivity : Activity() {
         }
     }
 
+    /** v2.3.0 fullscreen immersive desktop: system bars hidden, swipe edge reveals temporarily. */
+    private fun immersive() {
+        try {
+            if (Build.VERSION.SDK_INT >= 30) {
+                window.setDecorFitsSystemWindows(false)
+                window.insetsController?.apply {
+                    hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                    systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    or View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    or View.SYSTEM_UI_FLAG_LAYOUT_STABLE)
+            }
+        } catch (_: Exception) {}
+    }
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus); if (hasFocus) immersive()
+    }
     override fun onCreate(b: Bundle?) {
-        super.onCreate(b)
+        super.onCreate(b); immersive()
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.rgb(2, 11, 24)) }
         status = TextView(this).apply { text = "🖥️ CTH VNC — Kali KeX ডেস্কটপ"; setTextColor(Color.rgb(61, 255, 122)); textSize = 15f; setPadding(24, 18, 24, 6) }
         // Windows-style taskbar (this is the Kali XFCE desktop, not Windows):
@@ -330,7 +354,7 @@ class VncActivity : Activity() {
         } else if (intent.getBooleanExtra("localAuto", false)) connectLocal()
     }
     override fun onResume() {
-        super.onResume()
+        super.onResume(); immersive()
         if (running && out != null && framesReceived > 0) fullRefresh()
     }
 
