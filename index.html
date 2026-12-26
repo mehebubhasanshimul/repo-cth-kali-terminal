@@ -75,7 +75,7 @@ footer{position:fixed;left:0;right:0;bottom:0;background:rgba(2,11,24,.88);backd
 @media (prefers-reduced-motion:reduce){.logo,.ring .drag,.bar i,#updCard .rocket{animation:none}}
 </style></head><body>
 <div class="brand"><div class="logo">🐉</div><div>
-<h1>CTH KALI TERMINAL</h1><div class="sub">MEHEBUB HASAN SHIMUL · CYBER TEAM HELP · v2.3.0</div>
+<h1>CTH KALI TERMINAL</h1><div class="sub">MEHEBUB HASAN SHIMUL · CYBER TEAM HELP · v2.4.0</div>
 </div></div>
 <div class="pills"><span class="badge" id="bTermux">Termux: চেক হচ্ছে…</span><span class="badge" id="bBvnc">bVNC: চেক হচ্ছে…</span><span class="badge" id="bKeep">Keep-Alive: OFF</span></div>
 
@@ -382,7 +382,7 @@ function loginDesktop(){
   if(open){setConn(4,'🖥️ ডেস্কটপ খুলছে…');log('$ '+B.openVncAuto(pass))}
   else{pendingPass=pass;setConn(3,'⏳ পাসওয়ার্ড নেওয়া হয়েছে — KeX তৈরি হলেই নিজে ডেস্কটপ খুলবে');autoConnect(true)}
 }
-// v2.3.0: app open = direct passwordless desktop (no tap). KeX session is persistent and local
+// v2.4.0: app open = direct passwordless desktop (no tap). KeX session is persistent and local
 // (127.0.0.1), so this works offline; internet only for download/update.
 pendingNoPassword=true;
 setTimeout(()=>autoConnect(false),600);

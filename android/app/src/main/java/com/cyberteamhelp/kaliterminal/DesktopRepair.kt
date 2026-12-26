@@ -17,7 +17,7 @@ package com.cyberteamhelp.kaliterminal
  * ~/.vnc/cth-session.log, a coloured root window so "X works but XFCE
  * died" is visible instead of pure black, an xterm log fallback, stale
  * X/ICE/session-cache cleanup, machine-id for dbus, and a phone-sized
- * 1280x720 geometry (1920x1200 was the TigerVNC default and is heavy).
+ * 1024x600 geometry (1920x1200 was the TigerVNC default and is heavy).
  * Scripts use "§" for "$" so Kotlin templates do not eat shell variables.
  */
 object DesktopRepair {
@@ -30,7 +30,7 @@ object DesktopRepair {
      */
     fun sessionFixBlock(): String = sh("""
         cth_desktop_fix() {
-          echo '[CTH] 🖥️ ডেস্কটপ সেশন মেরামত: xstartup + dbus + geometry 1280x720…'
+          echo '[CTH] 🖥️ ডেস্কটপ সেশন মেরামত: xstartup + dbus + geometry 1024x600…'
           if [ ! -s "§ROOTFS/etc/machine-id" ]; then
             mkdir -p "§ROOTFS/etc" "§ROOTFS/var/lib/dbus"
             head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' > "§ROOTFS/etc/machine-id"
@@ -85,7 +85,7 @@ object DesktopRepair {
         sleep 3600
         CTH_XEOF
             chmod +x "§D/.vnc/xstartup" 2>/dev/null || true
-            printf '%s\n' 'geometry=1280x720' 'depth=24' 'localhost' > "§D/.vnc/config"
+            printf '%s\n' 'geometry=1024x600' 'depth=24' 'localhost' > "§D/.vnc/config"
             rm -f "§D/.ICEauthority" "§D/.vnc/"*.pid 2>/dev/null || true
             if [ -d "§D/.cache/sessions" ]; then
               rm -rf "§D/.cache/sessions.cth-bak"
@@ -101,7 +101,7 @@ object DesktopRepair {
     /**
      * Full visible repair: stop KeX, fix the session, install the desktop
      * packages only if they are actually missing, sync the Kali36 default,
-     * restart KeX at 1280x720 and print the session/VNC log tails so the
+     * restart KeX at 1024x600 and print the session/VNC log tails so the
      * real failure reason is on screen instead of a black desktop.
      */
     fun script(password: String, syncId: String, openDesktopAfter: Boolean): String {
@@ -152,7 +152,7 @@ object DesktopRepair {
             __MARKER__
             : > "§HOME/kex.log"
             : > "§ROOTFS/home/kali/.vnc/cth-session.log" 2>/dev/null || true
-            echo '[CTH] ধাপ 6/6 KeX চালু করছি 1280x720 (সর্বোচ্চ 60 সেকেন্ড অপেক্ষা)…'
+            echo '[CTH] ধাপ 6/6 KeX চালু করছি 1024x600 (সর্বোচ্চ 60 সেকেন্ড অপেক্ষা)…'
             nohup nethunter kex > "§HOME/kex.log" 2>&1 </dev/null &
             READY=0
             for i in §(seq 1 60); do

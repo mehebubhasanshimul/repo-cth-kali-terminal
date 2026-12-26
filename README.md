@@ -1,6 +1,6 @@
 # CTH Kali Terminal
 
-এক অ্যাপে সব: **Terminal + অটো Kali ডাউনলোড/ইনস্টল + Built-in VNC ডেস্কটপ** (আলাদা bVNC লাগবে না)। **v2.3.0**
+এক অ্যাপে সব: **Terminal + অটো Kali ডাউনলোড/ইনস্টল + Built-in VNC ডেস্কটপ** (আলাদা bVNC লাগবে না)। **v2.4.0**
 
 Developer: **MEHEBUB HASAN SHIMUL · CYBER TEAM HELP**
 
@@ -88,30 +88,34 @@ GitHub Actions: `.github/workflows/build-apk.yml` (রিপোতে পেস�
 ## v1.9.0 — কালো স্ক্রিন (XFCE সেশন ওঠে না) + রিস্টার্ট লুপ ফিক্স
 - স্ক্রিনশট diagnosis: VNC ফ্রেম আসছিল (ফ্রেম 1→15, 1920x1200) কিন্তু ছবি কালো, শুধু মাউস — মানে Xtigervnc চলছিল, XFCE সেশন আঁকেনি। পুরনো কোড xstartup শুধু না থাকলেই তৈরি করত, ভাঙা/dbus-ছাড়া পুরনো xstartup থেকে যেত; সেশন মরলে KeX বন্ধ হয়ে অ্যাপ আবার রিস্টার্ট করত, আর প্রথম (কালো) ফ্রেম এলেই repair counter reset হয়ে অনন্ত লুপ হতো।
 - এখন প্রতিটা KeX স্টার্টে known-good xstartup জোর করে লেখা হয় (পুরনোটা `xstartup.cth-bak` ব্যাকআপ): dbus-launch/dbus-run-session fallback, `~/.vnc/cth-session.log`-এ সেশন লগ, রঙিন root window (X চললে কালো নয়), XFCE মরলে xterm-এ লগ দেখা যাবে।
-- Geometry 1920x1200 → **1280x720** (`~/.vnc/config`), stale X lock/ICEauthority/XFCE session-cache পরিষ্কার, dbus-এর জন্য machine-id তৈরি।
+- Geometry 1920x1200 → **1024x600** (`~/.vnc/config`), stale X lock/ICEauthority/XFCE session-cache পরিষ্কার, dbus-এর জন্য machine-id তৈরি।
 - ফ্রেম এসেও ২০ সেকেন্ড কালো থাকলে অ্যাপ নিজে **একবার** ডেস্কটপ মেরামত করে; counter শুধু সুস্থ (কালো নয়) ডেস্কটপ ৪৫ সেকেন্ড চললেই reset — রিস্টার্ট লুপ বন্ধ। Reconnect সর্বোচ্চ ৩ বার।
 - **🖥️ কালো স্ক্রিন / ডেস্কটপ মেরামত** বাটন হোমে + ডেস্কটপ টাস্কবারে **🛠️ Fix** + লগইন উইন্ডোতে: Termux-এ দৃশ্যমান মেরামত, XFCE/dbus প্যাকেজ না থাকলে apt ইনস্টল, Kali36 সিঙ্ক, KeX রিস্টার্ট, সেশন/VNC লগের শেষ লাইন স্ক্রিনে।
 - **Real phone-এ v1.9.0 এখনো NOT TESTED** — XFCE সত্যিই ওঠে কিনা ফোনেই শেষ যাচাই; কালো থাকলে Termux-এর `[CTH]` সেশন লগের স্ক্রিনশট দিলে আসল কারণ ধরা যাবে।
 
-## v2.3.0 — সহজ সেটিংস + প্রো ডিজাইন + ডাইরেক্ট কানেক্ট
+## v2.4.0 — সহজ সেটিংস + প্রো ডিজাইন + ডাইরেক্ট কানেক্ট
 - হোম এখন একটাই কাজ: **⚡ সরাসরি ডেস্কটপে ঢোকো**। অ্যাপ খুললেই পাসওয়ার্ড ছাড়া নিজে যুক্ত হয়ে ডেস্কটপ খোলে — KeX আগেই চললে রিস্টার্ট স্ক্রিপ্ট ছাড়াই সরাসরি কানেক্ট, পোলিংও দ্রুত।
 - সেটআপ আর সেটিংস আলাদা ভাঁজ করা (collapsible) সেকশনে — হোমে ভিড় নেই। ম্যানুয়াল পাসওয়ার্ড/আরও অপশনও ভাঁজের ভিতরে।
 - প্রো ইন্টারফেস: গ্লাসমরফিজম কার্ড, নিয়ন গ্রিড + গ্লো ব্যাকগ্রাউন্ড, গ্রেডিয়েন্ট টাইটেল/বাটন, ৪টা কুইক টাইল (কালো স্ক্রিন মেরামত / Kali শেল / ডেস্কটপ / সেটিংস), ডেস্কটপ টাস্কবারেও গোল গ্লাস বাটন।
 - লঞ্চার আইকন: রেডিয়াল গ্লো ব্যাকগ্রাউন্ড + monochrome (themed icon) সাপোর্ট; shield/hacker আইকন আগেরটাই।
 - সব পুরনো ফিচার অক্ষত: অটো সেটআপ, Kali/ডেস্কটপ মেরামত, Keep-Alive, আপডেট পপআপ, Kali36 অটো সিঙ্ক, অফলাইন ডেস্কটপ।
-- **Real phone-এ v2.3.0 এখনো NOT TESTED।**
+- **Real phone-এ v2.4.0 এখনো NOT TESTED।**
 
-## v2.3.0 — মেরামত আর আটকে থাকবে না
+## v2.4.0 — মেরামত আর আটকে থাকবে না
 - স্ক্রিনশট diagnosis: মেরামত 54 সেকেন্ড ধরে ব্যাকগ্রাউন্ডে চলছিল, প্রগ্রেস দেখা যাচ্ছিল না; apt timeout ছিল 900+1800 সেকেন্ড, VNC অপেক্ষা 240 সেকেন্ড।
 - এখন মেরামত foreground Termux-এ ধাপ 1/6–6/6 প্রগ্রেসসহ চলে; KeX বন্ধ 12s, Kali36 sync 30s, KeX পোর্ট অপেক্ষা 60s, অ্যাপের মোট অপেক্ষা 150s — তারপর শেষ [CTH] লাইন চাইবে, অনন্ত অপেক্ষা নয়।
 - XFCE না থাকলে apt-এ আটকে না থেকে xterm fallback ডেস্কটপ খুলবে; apt লাগলে ছোট প্যাকেজ, timeout 300+480s, প্রগ্রেস Termux-এ দৃশ্যমান।
-- **Real phone-এ v2.3.0 এখনো NOT TESTED।**
+- **Real phone-এ v2.4.0 এখনো NOT TESTED।**
 
-## v2.3.0 — ডেস্কটপ App Store
+## v2.4.0 — ডেস্কটপ App Store
 - হোমে App Store: Firefox, Chromium, LibreOffice, VLC, GIMP, VS Code OSS, Synaptic, Files/Editor, Python+Git+Node, tools, Nmap, apt Update — বাটন চাপলে foreground Termux-এ apt প্রগ্রেস, শেষে XFCE মেনু থেকে খোলা।
 - সৎ সীমা: ARM64 Linux অ্যাপই চলবে; Windows .exe/x86 .deb/ভারী PC গেম নয়; proot-এ GPU নেই, বড় অ্যাপ ধীর/RAM বেশি লাগতে পারে।
-- **Real phone-এ v2.3.0 এখনো NOT TESTED।**
+- **Real phone-এ v2.4.0 এখনো NOT TESTED।**
 
-## v2.3.0 — Fullscreen immersive ডেস্কটপ
+## v2.4.0 — Fullscreen immersive ডেস্কটপ
 - ডেস্কটপে status/navigation bar লুকানো, পুরো স্ক্রিন ডেস্কটপ; ধার থেকে swipe করলে বার সাময়িক আসবে।
-- **Real phone-এ v2.3.0 এখনো NOT TESTED।**
+- **Real phone-এ v2.4.0 এখনো NOT TESTED।**
+
+## v2.4.0 — Fast performance
+- ডেস্কটপ geometry 1024x600 (কম পিক্সেল = দ্রুত ফ্রেম), pointer move coalesce ~60fps, একটাই sender thread (আগে প্রতি touch-move-এ নতুন thread), bitmap filtering off।
+- **Real phone-এ v2.4.0 এখনো NOT TESTED।**

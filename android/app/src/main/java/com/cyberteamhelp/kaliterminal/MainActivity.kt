@@ -108,7 +108,7 @@ class MainActivity : AppCompatActivity() {
         web.addJavascriptInterface(Bridge(), "CTHNative")
         val frame = FrameLayout(this); frame.addView(web, FrameLayout.LayoutParams(-1, -1))
         val splash = TextView(this).apply {
-            text = "🐉\nCTH KALI TERMINAL\nv2.3.0 · সরাসরি ডেস্কটপ\nMEHEBUB HASAN SHIMUL · CYBER TEAM HELP"
+            text = "🐉\nCTH KALI TERMINAL\nv2.4.0 · সরাসরি ডেস্কটপ\nMEHEBUB HASAN SHIMUL · CYBER TEAM HELP"
             gravity = Gravity.CENTER; textSize = 24f; setTextColor(Color.WHITE); setBackgroundColor(Color.rgb(3, 20, 13))
         }
         frame.addView(splash, FrameLayout.LayoutParams(-1, -1)); setContentView(frame)
@@ -180,8 +180,8 @@ class MainActivity : AppCompatActivity() {
             return "unknown"
         }
         @JavascriptInterface fun appVersion(): String = try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "2.3.0"
-        } catch (_: Exception) { "2.3.0" }
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "2.4.0"
+        } catch (_: Exception) { "2.4.0" }
 
         /** Latest GitHub release; UI shows popup ONLY if newer than installed. */
         @JavascriptInterface fun checkUpdate(): String {
@@ -470,7 +470,7 @@ class MainActivity : AppCompatActivity() {
             __LOCAL_GATE__
             # v1.9.0 black-screen fix: frames arrived but XFCE never drew
             # (broken/dbus-less existing xstartup was kept forever). Force
-            # the known-good session script + 1280x720 geometry every start;
+            # the known-good session script + 1024x600 geometry every start;
             # port is closed here so lock cleanup is safe. See DesktopRepair.
             __DESKTOP_FIX_DEF__
             cth_desktop_fix
@@ -772,7 +772,7 @@ class MainActivity : AppCompatActivity() {
 
         /**
          * Black-screen repair button: visible Termux run that rewrites the
-         * XFCE xstartup (dbus session + log), sets 1280x720 geometry,
+         * XFCE xstartup (dbus session + log), sets 1024x600 geometry,
          * clears stale locks/session cache, syncs Kali36, restarts KeX and
          * prints the session/VNC log tails, then opens the desktop.
          */
@@ -788,7 +788,7 @@ class MainActivity : AppCompatActivity() {
 
         /** Sends a fixed, allowlisted command to Termux via its official RUN_COMMAND intent. */
         @JavascriptInterface fun runTermux(key: String): String {
-            // v2.3.0 PC-like App Store: fixed allowlist only (no arbitrary
+            // v2.4.0 PC-like App Store: fixed allowlist only (no arbitrary
             // package names from JS). Foreground Termux = visible apt progress.
             val apps = mapOf(
                 "app_firefox" to "firefox-esr", "app_chromium" to "chromium",

@@ -23,6 +23,7 @@ import android.content.Intent
 import javax.crypto.Cipher
 import javax.crypto.spec.SecretKeySpec
 import kotlin.concurrent.thread
+import java.util.concurrent.Executors
 
 /**
  * Original minimal RFB (VNC) client written for CTH Kali Terminal.
@@ -56,11 +57,14 @@ class VncActivity : Activity() {
     @Volatile private var cursorBitmap: Bitmap? = null
     @Volatile private var cursorHotX = 0; @Volatile private var cursorHotY = 0
     @Volatile private var pointerX = -1; @Volatile private var pointerY = -1
-    @Volatile private var serverName = "" 
+    @Volatile private var serverName = ""
+    // v2.4.0 fast: one sender thread + pointer coalescing (was: new thread per touch-move)
+    private val sender = Executors.newSingleThreadExecutor()
+    @Volatile private var lastPointerAt = 0L
     class AuthException(val code: Int) : IOException("পাসওয়ার্ড ভুল বা KeX বন্ধ (code $code)")
 
     inner class VncView(c: android.content.Context) : View(c) {
-        private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+        private val paint = Paint() // no filtering = faster scaling
         override fun onDraw(cv: Canvas) {
             cv.drawColor(Color.BLACK)
             val bmp = bitmap ?: return
@@ -312,11 +316,14 @@ class VncActivity : Activity() {
     }
     private fun sendPointer(mask: Int, x: Int, y: Int) {
         val o = out ?: return
-        thread { try { synchronized(o) { o.writeByte(5); o.writeByte(mask); o.writeShort(x); o.writeShort(y); o.flush() } } catch (_: Exception) {} }
+        val now = System.currentTimeMillis()
+        if (mask == 1 && now - lastPointerAt < 16) return // coalesce moves ~60fps max
+        lastPointerAt = now
+        sender.execute { try { synchronized(o) { o.writeByte(5); o.writeByte(mask); o.writeShort(x); o.writeShort(y); o.flush() } } catch (_: Exception) {} }
     }
     private fun sendKey(keysym: Int) {
         val o = out ?: return
-        thread { try { synchronized(o) {
+        sender.execute { try { synchronized(o) {
             o.writeByte(4); o.writeByte(1); o.writeShort(0); o.writeInt(keysym)
             o.writeByte(4); o.writeByte(0); o.writeShort(0); o.writeInt(keysym); o.flush()
         } } catch (_: Exception) {} }
@@ -324,7 +331,7 @@ class VncActivity : Activity() {
     /** Press modifier(s)+key together, e.g. Ctrl+Alt+T for a terminal. */
     private fun sendCombo(vararg keysyms: Int) {
         val o = out ?: return
-        thread { try { synchronized(o) {
+        sender.execute { try { synchronized(o) {
             for (k in keysyms) { o.writeByte(4); o.writeByte(1); o.writeShort(0); o.writeInt(k) }
             for (k in keysyms.reversed()) { o.writeByte(4); o.writeByte(0); o.writeShort(0); o.writeInt(k) }
             o.flush()
