@@ -38,7 +38,7 @@ input.pass{width:100%;padding:13px;border-radius:12px;border:1px solid #1e7a3a;b
 #updCard .rocket{font-size:44px;animation:bob 1.4s ease-in-out infinite}
 footer{position:fixed;left:0;right:0;bottom:0;background:#020b18ee;padding:10px;text-align:center;font-size:11px;color:#8fd8ff;border-top:1px solid #14532d}
 </style></head><body>
-<h1>🐉 CTH KALI TERMINAL</h1><div class="sub">MEHEBUB HASAN SHIMUL · CYBER TEAM HELP · v1.6.0</div>
+<h1>🐉 CTH KALI TERMINAL</h1><div class="sub">MEHEBUB HASAN SHIMUL · CYBER TEAM HELP · v1.7.0</div>
 <div><span class="badge" id="bTermux">Termux: চেক হচ্ছে…</span><span class="badge" id="bBvnc">bVNC: চেক হচ্ছে…</span><span class="badge" id="bKeep">Keep-Alive: OFF</span></div>
 
 
@@ -46,7 +46,7 @@ footer{position:fixed;left:0;right:0;bottom:0;background:#020b18ee;padding:10px;
 <div class="hero" id="loginCard">
 <div style="font-size:52px">🐉</div>
 <b style="font-size:21px;color:#3dff7a">Kali ডেস্কটপ লগইন</b>
-<p style="font-size:13px;line-height:1.65;margin:8px 0">এক বাটনেই Termux + KeX চালু হয়ে ডেস্কটপ খুলবে। <b>পাসওয়ার্ড লিখতে হবে না</b> — অ্যাপ নিজে লোকাল অটো পাসওয়ার্ড বানিয়ে Android Keystore-এ এনক্রিপ্ট করে রাখে।</p>
+<p style="font-size:13px;line-height:1.65;margin:8px 0">এক বাটনেই Termux + KeX চালু হয়ে ডেস্কটপ খুলবে। <b>পাসওয়ার্ড লিখতে হবে না</b> — ডিফল্ট পাসওয়ার্ড <b>Kali36</b> অ্যাপ নিজে KeX-এ সেট/সিঙ্ক করে KeX রিস্টার্ট করে দেয়।</p>
 <div id="connSteps" class="steps">
 <div data-c="1">📱 ১. Termux আছে কিনা</div>
 <div data-c="2">🔑 ২. Termux কমান্ডের পারমিশন</div>
@@ -55,17 +55,17 @@ footer{position:fixed;left:0;right:0;bottom:0;background:#020b18ee;padding:10px;
 </div>
 <div id="connStatus" style="font-size:13.5px;color:#8fd8ff;min-height:22px">⏳ অটো-কানেক্ট হচ্ছে…</div>
 <button class="big" id="noPassBtn" onclick="autoConnectNoPassword()">⚡ পাসওয়ার্ড ছাড়া অটো কানেক্ট</button>
-<p style="font-size:12px;line-height:1.6;color:#8fd8ff;margin:6px 0">লোকাল অটো পাসওয়ার্ড তুমি দেখবে না, লিখতেও হবে না। শুধু এই ফোনের অ্যাপে এনক্রিপ্ট থাকে; KeX-এর সঙ্গে নিজে সিঙ্ক হয়।</p>
+<p style="font-size:12px;line-height:1.6;color:#8fd8ff;margin:6px 0">ডিফল্ট পাসওয়ার্ড Kali36 লিখতে হবে না — প্রতিবার নিজে সিঙ্ক হয়। code 1 (পাসওয়ার্ড মিলেনি) এলেও অ্যাপ নিজে সিঙ্ক/রিসেট করে আবার চেষ্টা করবে। KeX শুধু এই ফোনের ভিতরে (127.0.0.1) চলে।</p>
 <input class="pass" id="loginPass" type="password" maxlength="8" placeholder="ম্যানুয়াল KeX পাসওয়ার্ড (ঐচ্ছিক, ৬–৮ অক্ষর)" autocomplete="off" onkeydown="if(event.key==='Enter')loginDesktop()">
 <button class="alt" id="loginBtn" onclick="loginDesktop()">🖥️ পাসওয়ার্ড দিয়ে ঢোকো</button>
-<button class="alt" onclick="resetLocalPassword()">🔐 লোকাল অটো পাসওয়ার্ড রিসেট + সিঙ্ক</button>
+<button class="alt" onclick="resetLocalPassword()">🔐 Kali36 আবার সিঙ্ক/রিসেট</button>
 <button class="red" onclick="repairKali()">🛠️ Kali মেরামত / পুনরায় ইনস্টল (proot env error হলে)</button>
 <div class="row"><button class="alt" onclick="autoConnect(true)">🔄 আবার অটো-কানেক্ট</button>
 <button class="alt" onclick="if(B&&B.openTermuxAndStart)log('$ '+B.openTermuxAndStart(document.getElementById('loginPass').value.trim()))">📱 Termux খুলে চালু করো</button></div>
 <div class="row"><button class="alt" onclick="runCmd('kexPasswd')">🔑 KeX পাসওয়ার্ড সেট (Termux)</button>
 <button class="alt" onclick="copy('c0')">📋 allow-external-apps কপি</button></div>
 <p style="font-size:12px;line-height:1.65;text-align:left;color:#8fd8ff">আটকালে: ১) <b>⚡ পাসওয়ার্ড ছাড়া অটো কানেক্ট</b> চাপো — লোকাল পাসওয়ার্ড নিজে সেট/সিঙ্ক হবে। ২) Termux-এ <b>proot error: /usr/bin/env not found</b> এলে rootfs অর্ধেক extract হয়েছে — পাসওয়ার্ড ফাঁকা রেখে <b>🛠️ Kali মেরামত</b> চাপো: archive থাকলে ডাউনলোড ছাড়াই re-extract, না থাকলে resume ডাউনলোড; ভাঙা rootfs মুছলেও archive থাকবে। ৩) Termux স্ক্রিনে <b>[CTH]</b> লাইনে কারণ দেখা যাবে। মেরামতের সময় Wi-Fi + চার্জার লাগাও, অন্তত ১২ GB ফাঁকা রাখো, Termux বন্ধ কোরো না (extract ৫–২০ মিনিট)।</p>
-<p class="warn" style="font-size:12px;line-height:1.6">Kali এখনো ইনস্টল না হলে নিচের অটো সেটআপ একবার চালাতে হবে। ম্যানুয়াল পাসওয়ার্ড সেভ হয় না; লোকাল অটো পাসওয়ার্ড শুধু Keystore-এ এনক্রিপ্ট থাকে। এটা Kali Linux ডেস্কটপ, Windows নয়।</p>
+<p class="warn" style="font-size:12px;line-height:1.6">Kali এখনো ইনস্টল না হলে নিচের অটো সেটআপ একবার চালাতে হবে। ম্যানুয়াল পাসওয়ার্ড সেভ হয় না; ডিফল্ট Kali36 নিজে সিঙ্ক হয়। এটা Kali Linux ডেস্কটপ, Windows নয়।</p>
 </div>
 <div class="hero">
 <div class="matrix">01001011 01000001 01001100 01001001 · CTH · KALI · LINUX ·</div>
@@ -89,7 +89,7 @@ footer{position:fixed;left:0;right:0;bottom:0;background:#020b18ee;padding:10px;
 <button class="big" id="autoBtn" onclick="autoSetup()">🚀 অটো ডাউনলোড + ইনস্টল + ডেস্কটপ</button>
 <div class="row"><button class="alt" onclick="cancelAuto()">■ ডাউনলোড বাতিল</button>
 <button class="alt" onclick="openDesktopNow()">🖥️ ডেস্কটপ এখনই খোলো</button></div>
-<p class="warn" style="font-size:12px;line-height:1.6">প্রথমবার Termux-এ storage permission চাইতে পারে — Allow দাও। ইনস্টলের সময় Termux স্ক্রিনে অগ্রগতি দেখা যাবে; শেষ হলে এই অ্যাপে ফিরলেই ডেস্কটপ খুলবে। পাসওয়ার্ড ফাঁকা রাখলে লোকাল অটো পাসওয়ার্ড নিজে তৈরি হবে।</p>
+<p class="warn" style="font-size:12px;line-height:1.6">প্রথমবার Termux-এ storage permission চাইতে পারে — Allow দাও। ইনস্টলের সময় Termux স্ক্রিনে অগ্রগতি দেখা যাবে; শেষ হলে এই অ্যাপে ফিরলেই ডেস্কটপ খুলবে। পাসওয়ার্ড ফাঁকা রাখলে ডিফল্ট Kali36 নিজে সেট/সিঙ্ক হবে।</p>
 </div>
 
 <div class="card"><b>🛡️ Keep-Alive (বারবার মারা যাওয়া বন্ধ)</b>
@@ -268,7 +268,7 @@ function startUpdate(){
 checkForUpdate();
 
 
-// ---- v1.6.0 auto-connect: one button, local encrypted KeX credential, no typing ----
+// ---- v1.7.0 auto-connect: one button, local encrypted KeX credential, no typing ----
 let connTimer=null, connTries=0, pendingPass="", pendingNoPassword=false, termuxOpened=false;
 function setConn(n,msg){document.querySelectorAll('#connSteps div').forEach(d=>{const k=+d.dataset.c;d.className=k<n?"done":(k===n?"on":"")});
   if(msg)$('connStatus').textContent=msg}
@@ -319,7 +319,7 @@ function autoConnectNoPassword(){
   autoConnect(true);
 }
 function resetLocalPassword(){
-  if(!(B&&B.resetLocalKexPassword)){$('connStatus').textContent='(preview) আসল অ্যাপে লোকাল পাসওয়ার্ড রিসেট হবে';return}
+  if(!(B&&B.resetLocalKexPassword)){$('connStatus').textContent='(preview) আসল অ্যাপে Kali36 আবার সিঙ্ক হবে';return}
   pendingPass=""; pendingNoPassword=true; keep(true);
   setConn(3,'🔐 নতুন লোকাল অটো পাসওয়ার্ড তৈরি + KeX সিঙ্ক হচ্ছে…');
   log('$ '+B.resetLocalKexPassword());

@@ -13,15 +13,16 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * Local-only KeX credential for the "no password" button.
+ * Local KeX credential for the "no password" button.
  *
- * The user never types or sees this password. It is generated with
- * SecureRandom (8 chars because classic VNC authentication uses at most
- * 8 password bytes), encrypted with an Android Keystore AES-256-GCM key,
- * and only the ciphertext + IV are kept in app-private preferences.
- * It is never returned to JavaScript, never logged, and never put on the
- * clipboard. A separate random sync id lets Termux scripts tell whether
- * KeX already uses this credential without sending the password again.
+ * v1.7.0: the user chose the fixed default password "Kali36". The app
+ * sets/syncs it into KeX automatically on every connect and restarts KeX
+ * so the running VNC server actually uses it (changing the passwd file
+ * alone does not affect an already-running server — that was the
+ * "code 1" password-mismatch bug). It is still stored encrypted with an
+ * Android Keystore AES-256-GCM key in app-private preferences, never
+ * returned to JavaScript and never logged. KeX only listens on
+ * 127.0.0.1, so this known default is reachable only from this phone.
  */
 object LocalKexCredential {
     data class Credential(val password: String, val syncId: String)
@@ -30,11 +31,15 @@ object LocalKexCredential {
     private const val KEY_ALIAS = "cth_kex_local_aes_gcm"
     private const val KEY_IV = "iv"
     private const val KEY_CIPHER = "cipher"
-    private val ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789".toCharArray()
+    const val DEFAULT_PASSWORD = "Kali36"
 
     @Synchronized
     fun getOrCreate(context: Context): Credential {
-        load(context)?.let { return it }
+        val existing = load(context)
+        if (existing != null && existing.password == DEFAULT_PASSWORD) return existing
+        // Migrate any older random credential to the Kali36 default; the
+        // fresh sync id marks that KeX must be re-synced (callers always
+        // sync + restart KeX anyway).
         val created = generate()
         save(context, created)
         return created
@@ -64,7 +69,7 @@ object LocalKexCredential {
             val json = JSONObject(String(plain, Charsets.UTF_8))
             val password = json.optString("password")
             val syncId = json.optString("syncId")
-            if (password.matches(Regex("[A-Za-z0-9]{8}")) &&
+            if (password.matches(Regex("[A-Za-z0-9]{6,8}")) &&
                 syncId.matches(Regex("[a-f0-9]{32}"))
             ) Credential(password, syncId) else null
         } catch (_: Exception) {
@@ -76,9 +81,7 @@ object LocalKexCredential {
 
     private fun generate(): Credential {
         val random = SecureRandom()
-        val password = buildString(8) {
-            repeat(8) { append(ALPHABET[random.nextInt(ALPHABET.size)]) }
-        }
+        val password = DEFAULT_PASSWORD
         val syncBytes = ByteArray(16).also { random.nextBytes(it) }
         val syncId = syncBytes.joinToString("") { "%02x".format(it.toInt() and 0xff) }
         return Credential(password, syncId)

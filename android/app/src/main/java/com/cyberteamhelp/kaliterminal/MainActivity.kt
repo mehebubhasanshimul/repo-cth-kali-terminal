@@ -180,8 +180,8 @@ class MainActivity : AppCompatActivity() {
             return "unknown"
         }
         @JavascriptInterface fun appVersion(): String = try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "1.6.0"
-        } catch (_: Exception) { "1.6.0" }
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "1.7.0"
+        } catch (_: Exception) { "1.7.0" }
 
         /** Latest GitHub release; UI shows popup ONLY if newer than installed. */
         @JavascriptInterface fun checkUpdate(): String {
@@ -366,15 +366,17 @@ class MainActivity : AppCompatActivity() {
             // already synced. The sync id is not a credential; it only marks
             // that KeX was set from this app's encrypted local credential.
             val passwdBlock = if (pass.isNotEmpty()) sh("""
-              echo '[CTH] 🔑 KeX লোকাল অটো পাসওয়ার্ড সিঙ্ক করছি…'
+              echo '[CTH] 🔑 KeX পাসওয়ার্ড সিঙ্ক/রিসেট করছি (ডিফল্ট Kali36 অটো)…'
+              rm -f "§ROOTFS/home/kali/.vnc/passwd" "§ROOTFS/root/.vnc/passwd" "§ROOTFS/home/kali/.vnc/.cth-local-sync"
               printf '%s\n%s\nn\n' '__PASS__' '__PASS__' | timeout 90 nethunter kex passwd
-              if [ ! -f "§ROOTFS/home/kali/.vnc/passwd" ] && [ ! -f "§ROOTFS/root/.vnc/passwd" ]; then
+              chmod 600 "§ROOTFS/home/kali/.vnc/passwd" "§ROOTFS/root/.vnc/passwd" 2>/dev/null || true
+              if [ ! -s "§ROOTFS/home/kali/.vnc/passwd" ] && [ ! -s "§ROOTFS/root/.vnc/passwd" ]; then
                 echo '[CTH] ❌ পাসওয়ার্ড সেট হয়নি — উপরের এরর দেখো'
                 echo '[CTH] পরের ধাপ: CTH অ্যাপে 🛠️ Kali মেরামত চাপো, অথবা এই স্ক্রিনের স্ক্রিনশট পাঠাও'
                 __RET__; exit 0
               fi
               __MARKER_WRITE__
-              echo '[CTH] 🔑 KeX লোকাল অটো পাসওয়ার্ড সিঙ্ক হয়েছে'
+              echo '[CTH] 🔑 KeX পাসওয়ার্ড সিঙ্ক হয়েছে — KeX রিস্টার্ট হচ্ছে যাতে চলমান সার্ভার এই পাসওয়ার্ডই নেয়'
               """.trimIndent()).replace("__PASS__", pass)
                 .replace("__MARKER_WRITE__", if (localMode) sh("""
               mkdir -p "§ROOTFS/home/kali/.vnc"
@@ -388,23 +390,13 @@ class MainActivity : AppCompatActivity() {
               echo '[CTH] অথবা এখানে চালাও: nethunter kex passwd'
               __RET__; exit 0
               """.trimIndent()
-            val localGate = if (localMode) sh("""
-            MARKER="§ROOTFS/home/kali/.vnc/.cth-local-sync"
-            LOCAL_SYNCED=0
-            if [ -f "§MARKER" ] && [ "§(cat "§MARKER" 2>/dev/null)" = "__SYNC_ID__" ] && { [ -f "§ROOTFS/home/kali/.vnc/passwd" ] || [ -f "§ROOTFS/root/.vnc/passwd" ]; }; then
-              LOCAL_SYNCED=1
-            fi
-            if (echo > /dev/tcp/127.0.0.1/5901) 2>/dev/null && [ "§LOCAL_SYNCED" = 1 ] && [ "__FORCE__" != 1 ]; then
-              echo '[CTH] 🟢 KEX_READY (লোকাল অটো পাসওয়ার্ড আগেই সিঙ্ক)'; __RET__; exit 0
-            fi
-            if [ "§LOCAL_SYNCED" != 1 ] || [ "__FORCE__" = 1 ]; then
-            __PASSWD_BLOCK__
-            fi
-            if (echo > /dev/tcp/127.0.0.1/5901) 2>/dev/null; then
-              echo '[CTH] 🟢 KEX_READY — পাসওয়ার্ড ছাড়াই ডেস্কটপ খুলবে'; __RET__; exit 0
-            fi
-            """.trimIndent()).replace("__SYNC_ID__", syncId)
-                .replace("__FORCE__", if (forceLocalSync) "1" else "0")
+            // v1.7.0 code-1 fix: when a password is supplied (local Kali36
+            // default or manual), ALWAYS re-sync it and fall through to the
+            // KeX stop/start below. The old gate returned KEX_READY when the
+            // port was already open, so a running server kept its OLD
+            // password and VNC auth failed with code 1 even though the
+            // passwd file/marker looked synced.
+            val localGate = if (pass.isNotEmpty()) "__PASSWD_BLOCK__"
             else sh("""
             if (echo > /dev/tcp/127.0.0.1/5901) 2>/dev/null; then
               echo '[CTH] 🟢 KEX_READY (আগেই চলছে)'; __RET__; exit 0
@@ -665,8 +657,9 @@ class MainActivity : AppCompatActivity() {
               fi
               echo '[CTH] ✅ rootfs সম্পূর্ণ — usr/bin/env, bash, kali user সব আছে'
             fi
+            rm -f "§ROOTFS/home/kali/.vnc/passwd" "§ROOTFS/root/.vnc/passwd"
             printf '%s\n%s\nn\n' '__PASS__' '__PASS__' | timeout 90 nethunter kex passwd
-            if [ ! -f "§ROOTFS/home/kali/.vnc/passwd" ] && [ ! -f "§ROOTFS/root/.vnc/passwd" ]; then
+            if [ ! -s "§ROOTFS/home/kali/.vnc/passwd" ] && [ ! -s "§ROOTFS/root/.vnc/passwd" ]; then
               echo '[CTH] ❌ KeX পাসওয়ার্ড সেট হয়নি — উপরের এরর দেখো, স্ক্রিনশট পাঠাও'
               exit 0
             fi

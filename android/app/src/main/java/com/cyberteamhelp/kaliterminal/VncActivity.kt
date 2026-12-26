@@ -14,6 +14,9 @@ import java.util.Locale
 import android.widget.*
 import java.io.*
 import java.net.Socket
+import java.net.InetSocketAddress
+import android.content.ComponentName
+import android.content.Intent
 import javax.crypto.Cipher
 import javax.crypto.spec.SecretKeySpec
 import kotlin.concurrent.thread
@@ -32,6 +35,9 @@ class VncActivity : Activity() {
     @Volatile private var fbW = 0; @Volatile private var fbH = 0
     @Volatile private var bitmap: Bitmap? = null
     private var socket: Socket? = null
+    @Volatile private var localMode = false
+    @Volatile private var authRepairAttempts = 0
+    class AuthException(val code: Int) : IOException("পাসওয়ার্ড ভুল বা KeX বন্ধ (code $code)")
 
     inner class VncView(c: android.content.Context) : View(c) {
         private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -98,7 +104,7 @@ class VncActivity : Activity() {
             connectLocal()
         } else if (intent.getBooleanExtra("auto", false) && !autoPass.isNullOrEmpty()) {
             setStatus("🖥️ Kali ডেস্কটপে নিজে যুক্ত হচ্ছে… (landscape)")
-            connect(autoPass)
+            localMode = false; connect(autoPass)
         } else askPassword()
     }
 
@@ -106,9 +112,85 @@ class VncActivity : Activity() {
     /** Passwordless local connect: credential is read only in native code. */
     private fun connectLocal() {
         val credential = LocalKexCredential.getOrCreate(this)
-        setStatus("⚡ পাসওয়ার্ড ছাড়া লোকাল অটো কানেক্ট হচ্ছে…")
+        localMode = true
+        setStatus("⚡ ডিফল্ট পাসওয়ার্ড Kali36 অটো সিঙ্ক — ডেস্কটপে যুক্ত হচ্ছে…")
         connect(credential.password)
     }
+
+    /**
+     * Auth code 1 in local mode = running KeX server still holds an old
+     * password. Automatically reset/sync the Kali36 default in Termux,
+     * restart KeX, wait for the port to cycle, then retry — no typing.
+     */
+    private fun autoRepairAuthAndRetry() {
+        authRepairAttempts++
+        val attempt = authRepairAttempts
+        setStatus("🔄 পাসওয়ার্ড মিলেনি (code 1) — Kali36 নিজে সিঙ্ক/রিসেট করে আবার চেষ্টা করছি ($attempt/2)…")
+        thread {
+            try {
+                val credential = LocalKexCredential.getOrCreate(this)
+                val d = "$"
+                val script = """
+                    export HOME=/data/data/com.termux/files/home
+                    export PREFIX=/data/data/com.termux/files/usr
+                    export PATH=${d}PREFIX/bin:/usr/bin:/bin:${d}{PATH:-}
+                    cd ${d}HOME || exit 0
+                    rm -f "${d}HOME/.cth-kex-lock"
+                    ROOTFS=""
+                    for dir in "${d}HOME/kali-arm64" "${d}HOME/kali-armhf" "${d}HOME"/kali-*; do
+                      if [ -x "${d}dir/usr/bin/env" ] && [ -x "${d}dir/usr/bin/kex" ]; then ROOTFS="${d}dir"; break; fi
+                    done
+                    if [ -z "${d}ROOTFS" ]; then echo '[CTH] ❌ rootfs অসম্পূর্ণ — অ্যাপে Kali মেরামত চাপো'; exit 0; fi
+                    echo '[CTH] 🔄 code 1 ফিক্স: KeX বন্ধ করে Kali36 সিঙ্ক/রিসেট করছি…'
+                    timeout 25 nethunter kex stop </dev/null >/dev/null 2>&1 || true
+                    rm -f "${d}ROOTFS/home/kali/.vnc/passwd" "${d}ROOTFS/root/.vnc/passwd" "${d}ROOTFS/home/kali/.vnc/.cth-local-sync"
+                    printf '%s\n%s\nn\n' '__PASS__' '__PASS__' | timeout 90 nethunter kex passwd
+                    if [ ! -s "${d}ROOTFS/home/kali/.vnc/passwd" ] && [ ! -s "${d}ROOTFS/root/.vnc/passwd" ]; then
+                      echo '[CTH] ❌ Kali36 সিঙ্ক হয়নি — এই স্ক্রিনের স্ক্রিনশট পাঠাও'; exit 0
+                    fi
+                    mkdir -p "${d}ROOTFS/home/kali/.vnc"
+                    printf '%s' '__SYNC__' > "${d}ROOTFS/home/kali/.vnc/.cth-local-sync"
+                    chmod 600 "${d}ROOTFS/home/kali/.vnc/.cth-local-sync" 2>/dev/null || true
+                    : > "${d}HOME/kex.log"
+                    nohup nethunter kex > "${d}HOME/kex.log" 2>&1 </dev/null &
+                    for i in ${d}(seq 1 45); do
+                      if (echo > /dev/tcp/127.0.0.1/5901) 2>/dev/null; then echo '[CTH] 🟢 KEX_READY — Kali36 সিঙ্কসহ ডেস্কটপ তৈরি'; exit 0; fi
+                      sleep 2
+                    done
+                    echo '[CTH] ❌ KeX চালু হয়নি — kex.log দেখো'; tail -20 "${d}HOME/kex.log" 2>/dev/null
+                """.trimIndent()
+                    .replace("__PASS__", credential.password)
+                    .replace("__SYNC__", credential.syncId)
+                val i = Intent().apply {
+                    component = ComponentName("com.termux", "com.termux.app.RunCommandService")
+                    action = "com.termux.RUN_COMMAND"
+                    putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/bash")
+                    putExtra("com.termux.RUN_COMMAND_ARGUMENTS", arrayOf("-c", script))
+                    putExtra("com.termux.RUN_COMMAND_WORKDIR", "/data/data/com.termux/files/home")
+                    putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
+                    putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", "0")
+                }
+                startService(i)
+                Thread.sleep(4000)
+                var waited = 0
+                while (running && portOpen() && waited < 40) { Thread.sleep(1000); waited++ }
+                waited = 0
+                while (running && !portOpen() && waited < 120) {
+                    setStatus("⏳ KeX রিস্টার্ট হচ্ছে… Kali36 সিঙ্ক শেষ হলেই নিজে ঢুকবো ($waited সেকেন্ড)")
+                    Thread.sleep(1000); waited++
+                }
+                if (!running) return@thread
+                if (portOpen()) connectLocal()
+                else { setStatus("🔴 KeX চালু হয়নি — Termux স্ক্রিনে [CTH] লাইন দেখে স্ক্রিনশট দাও"); runOnUiThread { askPassword() } }
+            } catch (e: Exception) {
+                if (running) { setStatus("🔴 অটো সিঙ্ক ব্যর্থ: ${e.message} — Termux পারমিশন/allow-external-apps দেখো"); runOnUiThread { askPassword() } }
+            }
+        }
+    }
+    private fun portOpen(): Boolean = try {
+        Socket().use { it.connect(InetSocketAddress("127.0.0.1", 5901), 900); true }
+    } catch (_: Exception) { false }
+
 
     /** Full desktop login window: password -> desktop. No small dialog. */
     private fun askPassword() {
@@ -137,7 +219,7 @@ class VncActivity : Activity() {
                 text = "🖥️ পাসওয়ার্ড দিয়ে ঢোকো"; textSize = 17f
                 setOnClickListener {
                     val pw = input.text.toString().trim()
-                    if (pw.length in 6..8) connect(pw)
+                    if (pw.length in 6..8) { localMode = false; connect(pw) }
                     else setStatus("⚠️ KeX পাসওয়ার্ড ৬–৮ অক্ষর দাও")
                 }
             })
@@ -198,7 +280,7 @@ class VncActivity : Activity() {
                     o.write(desResponse(password, challenge)); o.flush()
                 }
                 val secResult = inp.readInt()
-                if (secResult != 0) throw IOException("পাসওয়ার্ড ভুল বা KeX বন্ধ (code $secResult)")
+                if (secResult != 0) throw AuthException(secResult)
                 // ClientInit shared=1, ServerInit
                 o.writeByte(1); o.flush()
                 fbW = inp.readUnsignedShort(); fbH = inp.readUnsignedShort()
@@ -212,6 +294,7 @@ class VncActivity : Activity() {
                 // SetEncodings: Raw(0), CopyRect(1)
                 o.writeByte(2); o.writeByte(0); o.writeShort(2); o.writeInt(1); o.writeInt(0); o.flush()
                 bitmap = Bitmap.createBitmap(fbW, fbH, Bitmap.Config.ARGB_8888)
+                authRepairAttempts = 0
                 setStatus("🟢 ${String(name)} · ${fbW}×${fbH} — টাচে মাউস চলবে")
                 requestUpdate(o, false)
                 val pixels = IntArray(0)
@@ -257,7 +340,16 @@ class VncActivity : Activity() {
                     }
                 }
             } catch (e: Exception) {
-                if (running) { setStatus("🔴 যুক্ত হয়নি: ${e.message} — পাসওয়ার্ড ভুল হলে আবার দাও, KeX বন্ধ থাকলে অ্যাপের অটো-কানেক্ট চালাও"); runOnUiThread { askPassword() } }
+                if (!running) return@thread
+                if (e is AuthException && localMode && authRepairAttempts < 2) {
+                    autoRepairAuthAndRetry()
+                } else if (e is AuthException && localMode) {
+                    setStatus("🔴 Kali36 অটো সিঙ্কের পরও code ${e.code} — Termux স্ক্রিনে [CTH] লাইনের স্ক্রিনশট দাও, অথবা Kali মেরামত চালাও")
+                    runOnUiThread { askPassword() }
+                } else {
+                    setStatus("🔴 যুক্ত হয়নি: ${e.message} — পাসওয়ার্ড ভুল হলে আবার দাও, KeX বন্ধ থাকলে অ্যাপের অটো-কানেক্ট চালাও")
+                    runOnUiThread { askPassword() }
+                }
             }
         }
     }
