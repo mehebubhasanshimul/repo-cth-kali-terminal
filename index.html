@@ -38,7 +38,7 @@ input.pass{width:100%;padding:13px;border-radius:12px;border:1px solid #1e7a3a;b
 #updCard .rocket{font-size:44px;animation:bob 1.4s ease-in-out infinite}
 footer{position:fixed;left:0;right:0;bottom:0;background:#020b18ee;padding:10px;text-align:center;font-size:11px;color:#8fd8ff;border-top:1px solid #14532d}
 </style></head><body>
-<h1>🐉 CTH KALI TERMINAL</h1><div class="sub">MEHEBUB HASAN SHIMUL · CYBER TEAM HELP · v1.5.0</div>
+<h1>🐉 CTH KALI TERMINAL</h1><div class="sub">MEHEBUB HASAN SHIMUL · CYBER TEAM HELP · v1.6.0</div>
 <div><span class="badge" id="bTermux">Termux: চেক হচ্ছে…</span><span class="badge" id="bBvnc">bVNC: চেক হচ্ছে…</span><span class="badge" id="bKeep">Keep-Alive: OFF</span></div>
 
 
@@ -46,23 +46,26 @@ footer{position:fixed;left:0;right:0;bottom:0;background:#020b18ee;padding:10px;
 <div class="hero" id="loginCard">
 <div style="font-size:52px">🐉</div>
 <b style="font-size:21px;color:#3dff7a">Kali ডেস্কটপ লগইন</b>
-<p style="font-size:13px;line-height:1.65;margin:8px 0">অ্যাপ খুললেই Termux নিজে চালু হয়ে KeX ডেস্কটপে যুক্ত হবে। তুমি শুধু <b>KeX পাসওয়ার্ড</b> দিয়ে ঢোকো।</p>
+<p style="font-size:13px;line-height:1.65;margin:8px 0">এক বাটনেই Termux + KeX চালু হয়ে ডেস্কটপ খুলবে। <b>পাসওয়ার্ড লিখতে হবে না</b> — অ্যাপ নিজে লোকাল অটো পাসওয়ার্ড বানিয়ে Android Keystore-এ এনক্রিপ্ট করে রাখে।</p>
 <div id="connSteps" class="steps">
 <div data-c="1">📱 ১. Termux আছে কিনা</div>
 <div data-c="2">🔑 ২. Termux কমান্ডের পারমিশন</div>
 <div data-c="3">🖥️ ৩. KeX ডেস্কটপ সার্ভার (5901)</div>
-<div data-c="4">🔐 ৪. পাসওয়ার্ড দিয়ে ডেস্কটপ</div>
+<div data-c="4">⚡ ৪. পাসওয়ার্ড ছাড়া ডেস্কটপ</div>
 </div>
 <div id="connStatus" style="font-size:13.5px;color:#8fd8ff;min-height:22px">⏳ অটো-কানেক্ট হচ্ছে…</div>
-<input class="pass" id="loginPass" type="password" maxlength="8" placeholder="KeX পাসওয়ার্ড (৬–৮ অক্ষর)" autocomplete="off" onkeydown="if(event.key==='Enter')loginDesktop()">
-<button class="big" id="loginBtn" onclick="loginDesktop()">🖥️ ডেস্কটপে ঢোকো</button>
+<button class="big" id="noPassBtn" onclick="autoConnectNoPassword()">⚡ পাসওয়ার্ড ছাড়া অটো কানেক্ট</button>
+<p style="font-size:12px;line-height:1.6;color:#8fd8ff;margin:6px 0">লোকাল অটো পাসওয়ার্ড তুমি দেখবে না, লিখতেও হবে না। শুধু এই ফোনের অ্যাপে এনক্রিপ্ট থাকে; KeX-এর সঙ্গে নিজে সিঙ্ক হয়।</p>
+<input class="pass" id="loginPass" type="password" maxlength="8" placeholder="ম্যানুয়াল KeX পাসওয়ার্ড (ঐচ্ছিক, ৬–৮ অক্ষর)" autocomplete="off" onkeydown="if(event.key==='Enter')loginDesktop()">
+<button class="alt" id="loginBtn" onclick="loginDesktop()">🖥️ পাসওয়ার্ড দিয়ে ঢোকো</button>
+<button class="alt" onclick="resetLocalPassword()">🔐 লোকাল অটো পাসওয়ার্ড রিসেট + সিঙ্ক</button>
 <button class="red" onclick="repairKali()">🛠️ Kali মেরামত / পুনরায় ইনস্টল (proot env error হলে)</button>
 <div class="row"><button class="alt" onclick="autoConnect(true)">🔄 আবার অটো-কানেক্ট</button>
 <button class="alt" onclick="if(B&&B.openTermuxAndStart)log('$ '+B.openTermuxAndStart(document.getElementById('loginPass').value.trim()))">📱 Termux খুলে চালু করো</button></div>
 <div class="row"><button class="alt" onclick="runCmd('kexPasswd')">🔑 KeX পাসওয়ার্ড সেট (Termux)</button>
 <button class="alt" onclick="copy('c0')">📋 allow-external-apps কপি</button></div>
-<p style="font-size:12px;line-height:1.65;text-align:left;color:#8fd8ff">আটকালে: ১) উপরে পাসওয়ার্ড লিখে <b>ডেস্কটপে ঢোকো</b> — পাসওয়ার্ড না থাকলে নিজে সেট হবে। ২) Termux-এ <b>proot error: /usr/bin/env not found</b> এলে rootfs অর্ধেক extract হয়েছে — পাসওয়ার্ড লিখে <b>🛠️ Kali মেরামত</b> চাপো: archive থাকলে ডাউনলোড ছাড়াই re-extract, না থাকলে resume ডাউনলোড; ভাঙা rootfs মুছলেও archive থাকবে। ৩) Termux স্ক্রিনে <b>[CTH]</b> লাইনে কারণ দেখা যাবে। মেরামতের সময় Wi-Fi + চার্জার লাগাও, অন্তত ১২ GB ফাঁকা রাখো, Termux বন্ধ কোরো না (extract ৫–২০ মিনিট)।</p>
-<p class="warn" style="font-size:12px;line-height:1.6">Kali এখনো ইনস্টল না হলে নিচের অটো সেটআপ একবার চালাতে হবে। পাসওয়ার্ড অ্যাপে সেভ হয় না। এটা Kali Linux ডেস্কটপ, Windows নয়।</p>
+<p style="font-size:12px;line-height:1.65;text-align:left;color:#8fd8ff">আটকালে: ১) <b>⚡ পাসওয়ার্ড ছাড়া অটো কানেক্ট</b> চাপো — লোকাল পাসওয়ার্ড নিজে সেট/সিঙ্ক হবে। ২) Termux-এ <b>proot error: /usr/bin/env not found</b> এলে rootfs অর্ধেক extract হয়েছে — পাসওয়ার্ড ফাঁকা রেখে <b>🛠️ Kali মেরামত</b> চাপো: archive থাকলে ডাউনলোড ছাড়াই re-extract, না থাকলে resume ডাউনলোড; ভাঙা rootfs মুছলেও archive থাকবে। ৩) Termux স্ক্রিনে <b>[CTH]</b> লাইনে কারণ দেখা যাবে। মেরামতের সময় Wi-Fi + চার্জার লাগাও, অন্তত ১২ GB ফাঁকা রাখো, Termux বন্ধ কোরো না (extract ৫–২০ মিনিট)।</p>
+<p class="warn" style="font-size:12px;line-height:1.6">Kali এখনো ইনস্টল না হলে নিচের অটো সেটআপ একবার চালাতে হবে। ম্যানুয়াল পাসওয়ার্ড সেভ হয় না; লোকাল অটো পাসওয়ার্ড শুধু Keystore-এ এনক্রিপ্ট থাকে। এটা Kali Linux ডেস্কটপ, Windows নয়।</p>
 </div>
 <div class="hero">
 <div class="matrix">01001011 01000001 01001100 01001001 · CTH · KALI · LINUX ·</div>
@@ -82,11 +85,11 @@ footer{position:fixed;left:0;right:0;bottom:0;background:#020b18ee;padding:10px;
 <div data-s="3">📦 ৩. Termux-এ extract + ইনস্টল (৫–২০ মিনিট)</div>
 <div data-s="4">🖥️ ৪. KeX চালু → ডেস্কটপ নিজে খুলবে</div>
 </div>
-<input class="pass" id="kexPass" type="password" maxlength="8" placeholder="KeX পাসওয়ার্ড বানাও (৬–৮ অক্ষর, ইংরেজি/সংখ্যা)" autocomplete="off">
+<input class="pass" id="kexPass" type="password" maxlength="8" placeholder="KeX পাসওয়ার্ড (ঐচ্ছিক — ফাঁকা রাখলে লোকাল অটো)" autocomplete="off">
 <button class="big" id="autoBtn" onclick="autoSetup()">🚀 অটো ডাউনলোড + ইনস্টল + ডেস্কটপ</button>
 <div class="row"><button class="alt" onclick="cancelAuto()">■ ডাউনলোড বাতিল</button>
 <button class="alt" onclick="openDesktopNow()">🖥️ ডেস্কটপ এখনই খোলো</button></div>
-<p class="warn" style="font-size:12px;line-height:1.6">প্রথমবার Termux-এ storage permission চাইতে পারে — Allow দাও। ইনস্টলের সময় Termux স্ক্রিনে অগ্রগতি দেখা যাবে; শেষ হলে এই অ্যাপে ফিরলেই ডেস্কটপ খুলবে। পাসওয়ার্ড অ্যাপে সেভ হয় না।</p>
+<p class="warn" style="font-size:12px;line-height:1.6">প্রথমবার Termux-এ storage permission চাইতে পারে — Allow দাও। ইনস্টলের সময় Termux স্ক্রিনে অগ্রগতি দেখা যাবে; শেষ হলে এই অ্যাপে ফিরলেই ডেস্কটপ খুলবে। পাসওয়ার্ড ফাঁকা রাখলে লোকাল অটো পাসওয়ার্ড নিজে তৈরি হবে।</p>
 </div>
 
 <div class="card"><b>🛡️ Keep-Alive (বারবার মারা যাওয়া বন্ধ)</b>
@@ -110,9 +113,9 @@ footer{position:fixed;left:0;right:0;bottom:0;background:#020b18ee;padding:10px;
 
 <div class="card"><b>💻 Kali ডেস্কটপ (KeX) + bVNC</b>
 <ol>
-<li>প্রথমবার পাসওয়ার্ড সেট: <b>KeX Password</b> বাটন → Termux-এ পাসওয়ার্ড দাও।</li>
+<li>পাসওয়ার্ড ছাড়া: উপরের <b>⚡ পাসওয়ার্ড ছাড়া অটো কানেক্ট</b> বাটন চাপো। ম্যানুয়াল চাইলে <b>KeX Password</b> বাটনে নিজে সেট করো।</li>
 <li><b>KeX Start</b> চাপো — Kali ডেস্কটপ VNC সার্ভার চালু হবে।</li>
-<li><b>Built-in VNC</b> বাটন চাপো → KeX পাসওয়ার্ড দাও। আলাদা bVNC অ্যাপ লাগবে না — চাইলে বিকল্প হিসেবে bVNC-তে 127.0.0.1:5901, user kali।</li>
+<li><b>Built-in VNC</b> বাটন চাপো → ⚡ Auto বাটনে পাসওয়ার্ড ছাড়া ঢোকো। আলাদা bVNC অ্যাপ লাগবে না — চাইলে বিকল্প হিসেবে bVNC-তে 127.0.0.1:5901, user kali।</li>
 <li>Connect — ফোনেই Kali ডেস্কটপ ফিল 🖥️</li></ol>
 <button onclick="runCmd('kexPasswd')">🔑 KeX Password সেট</button>
 <button onclick="runCmd('kexStart')">▶ KeX ডেস্কটপ Start</button>
@@ -175,7 +178,8 @@ function showProgress(pct,stage,size,speed,eta){
 }
 function autoSetup(){
   const pass=$('kexPass').value.trim();
-  if(!/^[A-Za-z0-9]{6,8}$/.test(pass)){log('$ KeX পাসওয়ার্ড ৬–৮ অক্ষরের ইংরেজি/সংখ্যা দাও');$('kexPass').focus();return}
+  if(pass&&!/^[A-Za-z0-9]{6,8}$/.test(pass)){log('$ KeX পাসওয়ার্ড ৬–৮ অক্ষরের ইংরেজি/সংখ্যা দাও, অথবা ফাঁকা রাখো');$('kexPass').focus();return}
+  pendingNoPassword=!pass;
   if(!(B&&B.startDownload)){demoRun();return}
   keep(true);
   log('$ '+B.startDownload());
@@ -207,7 +211,7 @@ function waitForDesktop(pass){
     let open=false;try{open=B.portOpen()}catch(e){}
     if(open){clearInterval(portTimer);setStep(5);
       showProgress(100,"🖥️ KeX চালু — Kali ডেস্কটপ খুলছে!");
-      log('$ '+B.openVncAuto(pass));}
+      log('$ '+(pendingNoPassword&&B.openVncLocal?B.openVncLocal():B.openVncAuto(pass)));}
     else if(tries%10===0){$('stageText').textContent="📦 ইনস্টল/KeX-এর জন্য অপেক্ষা… ("+Math.floor(tries*3/60)+" মিনিট) Termux-এ অগ্রগতি দেখো"}
     if(tries>600){clearInterval(portTimer);
       $('stageText').textContent="⚠️ অনেকক্ষণ হলো — Termux স্ক্রিনে এরর দেখো, তারপর ‘ডেস্কটপ এখনই খোলো’ চাপো"}
@@ -215,8 +219,9 @@ function waitForDesktop(pass){
 }
 function cancelAuto(){if(B&&B.cancelDownload)log('$ '+B.cancelDownload());clearInterval(pollTimer);clearInterval(portTimer);autoPhase=0}
 function openDesktopNow(){
-  const pass=$('kexPass').value.trim();
+  const pass=$('kexPass').value.trim()||$('loginPass').value.trim();
   if(B&&B.openVncAuto&&/^[A-Za-z0-9]{6,8}$/.test(pass))log('$ '+B.openVncAuto(pass));
+  else if(B&&B.openVncLocal)log('$ '+B.openVncLocal());
   else N('openVnc');
 }
 // Browser preview only: animated demo so the design can be seen without the app.
@@ -263,8 +268,8 @@ function startUpdate(){
 checkForUpdate();
 
 
-// ---- v1.5.0 auto-connect: app open -> Termux/KeX auto start -> login -> desktop ----
-let connTimer=null, connTries=0, pendingPass="", termuxOpened=false;
+// ---- v1.6.0 auto-connect: one button, local encrypted KeX credential, no typing ----
+let connTimer=null, connTries=0, pendingPass="", pendingNoPassword=false, termuxOpened=false;
 function setConn(n,msg){document.querySelectorAll('#connSteps div').forEach(d=>{const k=+d.dataset.c;d.className=k<n?"done":(k===n?"on":"")});
   if(msg)$('connStatus').textContent=msg}
 function autoConnect(manual){
@@ -278,36 +283,54 @@ function autoConnect(manual){
     log('$ '+B.requestRunCmdPerm());
     setTimeout(()=>autoConnect(true),4000); return}
   setConn(3,'✅ পারমিশন ঠিক আছে — KeX ডেস্কটপ চালু করছি…');
-  if(!d.port) log('$ '+B.autoStartKex(pendingPass||$('loginPass').value.trim()));
+  if(pendingNoPassword&&B.autoConnectNoPassword) log('$ '+B.autoConnectNoPassword());
+  else if(!d.port) log('$ '+B.autoStartKex(pendingPass||$('loginPass').value.trim()));
   clearInterval(connTimer);
   connTimer=setInterval(pollConn,2000); pollConn();
 }
 function pollConn(){
   connTries++;
   let open=false; try{open=B.portOpen()}catch(e){}
-  if(open){clearInterval(connTimer);setConn(4,'🟢 ডেস্কটপ তৈরি — পাসওয়ার্ড দিয়ে ঢোকো');
-    if(pendingPass){const p=pendingPass;pendingPass="";log('$ '+B.openVncAuto(p))}
-    else $('loginPass').focus();
+  if(open){clearInterval(connTimer);setConn(4,'🟢 ডেস্কটপ তৈরি — পাসওয়ার্ড ছাড়া ঢুকছি');
+    if(pendingNoPassword){pendingNoPassword=false;log('$ '+B.openVncLocal())}
+    else if(pendingPass){const p=pendingPass;pendingPass="";log('$ '+B.openVncAuto(p))}
+    else setConn(4,'🟢 ডেস্কটপ তৈরি — ⚡ পাসওয়ার্ড ছাড়া অটো কানেক্ট চাপো');
     return}
-  setConn(3,'⏳ KeX চালু হচ্ছে… ('+(connTries*2)+' সেকেন্ড) পাসওয়ার্ড দিয়ে রাখতে পারো, তৈরি হলেই নিজে ঢুকবে');
+  setConn(3,'⏳ KeX চালু হচ্ছে… ('+(connTries*2)+' সেকেন্ড) তৈরি হলেই নিজে ডেস্কটপ খুলবে');
   if(connTries===14&&!termuxOpened){termuxOpened=true;
     setConn(3,'📱 Termux সামনে খুলছি — KeX চালু হলে নিজে এই অ্যাপে ফিরবে');
-    log('$ '+B.openTermuxAndStart(pendingPass||$('loginPass').value.trim()));}
+    log('$ '+(pendingNoPassword&&B.openTermuxAndStartNoPassword?B.openTermuxAndStartNoPassword():B.openTermuxAndStart(pendingPass||$('loginPass').value.trim())));}
   if(connTries>75){clearInterval(connTimer);
-    setConn(3,'⚠️ KeX চালু হয়নি — Termux স্ক্রিনে [CTH] লাইনে আসল কারণ লেখা আছে। proot /usr/bin/env error হলে পাসওয়ার্ড লিখে 🛠️ Kali মেরামত চাপো (archive resume/re-extract হবে); KeX পাসওয়ার্ড না থাকলে পাসওয়ার্ড লিখে ডেস্কটপে ঢোকো চাপো')}
+    setConn(3,'⚠️ KeX চালু হয়নি — Termux স্ক্রিনে [CTH] লাইনে আসল কারণ লেখা আছে। proot /usr/bin/env error হলে পাসওয়ার্ড লিখে 🛠️ Kali মেরামত চাপো (archive resume/re-extract হবে); KeX পাসওয়ার্ড না থাকলে ⚡ পাসওয়ার্ড ছাড়া অটো কানেক্ট চাপো')}
 }
 function repairKali(){
   const pass=$('loginPass').value.trim()||$('kexPass').value.trim();
-  if(!/^[A-Za-z0-9]{6,8}$/.test(pass)){$('connStatus').textContent='⚠️ আগে KeX পাসওয়ার্ড ৬–৮ অক্ষরের ইংরেজি/সংখ্যা লেখো, তারপর মেরামত চাপো';$('loginPass').focus();return}
+  if(pass&&!/^[A-Za-z0-9]{6,8}$/.test(pass)){$('connStatus').textContent='⚠️ KeX পাসওয়ার্ড ৬–৮ অক্ষরের ইংরেজি/সংখ্যা দাও, অথবা ফাঁকা রেখে লোকাল অটো ব্যবহার করো';$('loginPass').focus();return}
   if(!(B&&(B.repairKali||B.runAutoInstall))){$('connStatus').textContent='(preview) আসল অ্যাপে মেরামত চলবে';return}
-  keep(true); pendingPass=pass;
+  keep(true); pendingPass=pass; pendingNoPassword=!pass;
   setConn(3,'🛠️ মেরামত চলছে — Termux স্ক্রিনে ধাপ দেখো, বন্ধ কোরো না। শেষ হলে ডেস্কটপ নিজে খুলবে');
   log('$ '+(B.repairKali?B.repairKali(pass):B.runAutoInstall(pass)));
   waitForDesktop(pass);
 }
+function autoConnectNoPassword(){
+  if(!(B&&B.autoConnectNoPassword)){$('connStatus').textContent='(preview) আসল অ্যাপে পাসওয়ার্ড ছাড়া অটো কানেক্ট হবে';return}
+  pendingPass=""; pendingNoPassword=true;
+  setConn(3,'⚡ পাসওয়ার্ড ছাড়া অটো কানেক্ট শুরু — Termux/KeX নিজে চালু হবে');
+  autoConnect(true);
+}
+function resetLocalPassword(){
+  if(!(B&&B.resetLocalKexPassword)){$('connStatus').textContent='(preview) আসল অ্যাপে লোকাল পাসওয়ার্ড রিসেট হবে';return}
+  pendingPass=""; pendingNoPassword=true; keep(true);
+  setConn(3,'🔐 নতুন লোকাল অটো পাসওয়ার্ড তৈরি + KeX সিঙ্ক হচ্ছে…');
+  log('$ '+B.resetLocalKexPassword());
+  clearInterval(connTimer); connTries=0; termuxOpened=false;
+  connTimer=setInterval(pollConn,2000); pollConn();
+}
 function loginDesktop(){
   const pass=$('loginPass').value.trim()||$('kexPass').value.trim();
-  if(!/^[A-Za-z0-9]{6,8}$/.test(pass)){$('connStatus').textContent='⚠️ KeX পাসওয়ার্ড ৬–৮ অক্ষরের ইংরেজি/সংখ্যা দাও';$('loginPass').focus();return}
+  if(!pass){autoConnectNoPassword();return}
+  if(!/^[A-Za-z0-9]{6,8}$/.test(pass)){$('connStatus').textContent='⚠️ KeX পাসওয়ার্ড ৬–৮ অক্ষরের ইংরেজি/সংখ্যা দাও, অথবা ফাঁকা রেখে ⚡ বাটন চাপো';$('loginPass').focus();return}
+  pendingNoPassword=false;
   if(!(B&&B.portOpen)){$('connStatus').textContent='(preview) আসল অ্যাপে ডেস্কটপ খুলবে';return}
   let open=false; try{open=B.portOpen()}catch(e){}
   if(open){setConn(4,'🖥️ ডেস্কটপ খুলছে…');log('$ '+B.openVncAuto(pass))}

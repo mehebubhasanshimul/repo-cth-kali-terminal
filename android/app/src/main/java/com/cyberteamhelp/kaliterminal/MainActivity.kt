@@ -180,8 +180,8 @@ class MainActivity : AppCompatActivity() {
             return "unknown"
         }
         @JavascriptInterface fun appVersion(): String = try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "1.5.0"
-        } catch (_: Exception) { "1.5.0" }
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "1.6.0"
+        } catch (_: Exception) { "1.6.0" }
 
         /** Latest GitHub release; UI shows popup ONLY if newer than installed. */
         @JavascriptInterface fun checkUpdate(): String {
@@ -351,26 +351,68 @@ class MainActivity : AppCompatActivity() {
          * PATH exported, password-set verified by the passwd file existing,
          * and a clear repair next-step instead of a proot error.
          */
-        private fun kexStartScript(returnToApp: Boolean, password: String = ""): String {
+        private fun kexStartScript(
+            returnToApp: Boolean,
+            password: String = "",
+            localSyncId: String = "",
+            forceLocalSync: Boolean = false
+        ): String {
             val ret = if (returnToApp)
                 "am start -n com.cyberteamhelp.kaliterminal/.MainActivity >/dev/null 2>&1" else ":"
             val pass = if (password.matches(Regex("[A-Za-z0-9]{6,8}"))) password else ""
+            val syncId = if (localSyncId.matches(Regex("[a-f0-9]{32}"))) localSyncId else ""
+            val localMode = pass.isNotEmpty() && syncId.isNotEmpty()
+            // In local mode the password is only embedded when KeX is not
+            // already synced. The sync id is not a credential; it only marks
+            // that KeX was set from this app's encrypted local credential.
             val passwdBlock = if (pass.isNotEmpty()) sh("""
-              echo '[CTH] 🔑 KeX পাসওয়ার্ড ছিল না — অ্যাপে দেওয়া পাসওয়ার্ড সেট করছি…'
+              echo '[CTH] 🔑 KeX লোকাল অটো পাসওয়ার্ড সিঙ্ক করছি…'
               printf '%s\n%s\nn\n' '__PASS__' '__PASS__' | timeout 90 nethunter kex passwd
               if [ ! -f "§ROOTFS/home/kali/.vnc/passwd" ] && [ ! -f "§ROOTFS/root/.vnc/passwd" ]; then
                 echo '[CTH] ❌ পাসওয়ার্ড সেট হয়নি — উপরের এরর দেখো'
                 echo '[CTH] পরের ধাপ: CTH অ্যাপে 🛠️ Kali মেরামত চাপো, অথবা এই স্ক্রিনের স্ক্রিনশট পাঠাও'
                 __RET__; exit 0
               fi
-              echo '[CTH] 🔑 পাসওয়ার্ড সেট হয়েছে'
+              __MARKER_WRITE__
+              echo '[CTH] 🔑 KeX লোকাল অটো পাসওয়ার্ড সিঙ্ক হয়েছে'
               """.trimIndent()).replace("__PASS__", pass)
+                .replace("__MARKER_WRITE__", if (localMode) sh("""
+              mkdir -p "§ROOTFS/home/kali/.vnc"
+              printf '%s' '__SYNC_ID__' > "§ROOTFS/home/kali/.vnc/.cth-local-sync"
+              chmod 600 "§ROOTFS/home/kali/.vnc/.cth-local-sync" 2>/dev/null || true
+              """.trimIndent()).replace("__SYNC_ID__", syncId)
+                else sh("""rm -f "§ROOTFS/home/kali/.vnc/.cth-local-sync" """.trimIndent()))
             else """
               echo '[CTH] ❌ KeX পাসওয়ার্ড সেট করা নেই — তাই ডেস্কটপ চালু আটকে যাচ্ছিল'
-              echo '[CTH] পরের ধাপ: CTH অ্যাপে পাসওয়ার্ড লিখে 🖥️ ডেস্কটপে ঢোকো চাপো (নিজে সেট হবে),'
+              echo '[CTH] পরের ধাপ: CTH অ্যাপে ⚡ পাসওয়ার্ড ছাড়া অটো কানেক্ট চাপো,'
               echo '[CTH] অথবা এখানে চালাও: nethunter kex passwd'
               __RET__; exit 0
               """.trimIndent()
+            val localGate = if (localMode) sh("""
+            MARKER="§ROOTFS/home/kali/.vnc/.cth-local-sync"
+            LOCAL_SYNCED=0
+            if [ -f "§MARKER" ] && [ "§(cat "§MARKER" 2>/dev/null)" = "__SYNC_ID__" ] && { [ -f "§ROOTFS/home/kali/.vnc/passwd" ] || [ -f "§ROOTFS/root/.vnc/passwd" ]; }; then
+              LOCAL_SYNCED=1
+            fi
+            if (echo > /dev/tcp/127.0.0.1/5901) 2>/dev/null && [ "§LOCAL_SYNCED" = 1 ] && [ "__FORCE__" != 1 ]; then
+              echo '[CTH] 🟢 KEX_READY (লোকাল অটো পাসওয়ার্ড আগেই সিঙ্ক)'; __RET__; exit 0
+            fi
+            if [ "§LOCAL_SYNCED" != 1 ] || [ "__FORCE__" = 1 ]; then
+            __PASSWD_BLOCK__
+            fi
+            if (echo > /dev/tcp/127.0.0.1/5901) 2>/dev/null; then
+              echo '[CTH] 🟢 KEX_READY — পাসওয়ার্ড ছাড়াই ডেস্কটপ খুলবে'; __RET__; exit 0
+            fi
+            """.trimIndent()).replace("__SYNC_ID__", syncId)
+                .replace("__FORCE__", if (forceLocalSync) "1" else "0")
+            else sh("""
+            if (echo > /dev/tcp/127.0.0.1/5901) 2>/dev/null; then
+              echo '[CTH] 🟢 KEX_READY (আগেই চলছে)'; __RET__; exit 0
+            fi
+            if [ ! -f "§ROOTFS/home/kali/.vnc/passwd" ] && [ ! -f "§ROOTFS/root/.vnc/passwd" ]; then
+            __PASSWD_BLOCK__
+            fi
+            """.trimIndent())
             return shellPrelude() + sh("""
             # CTH-SCRIPT kex-start
             echo '=== CTH Kali auto-connect ==='
@@ -407,12 +449,7 @@ class MainActivity : AppCompatActivity() {
               echo '[CTH] পরের ধাপ: CTH অ্যাপে 🛠️ Kali মেরামত চাপো'
               __RET__; exit 0
             fi
-            if (echo > /dev/tcp/127.0.0.1/5901) 2>/dev/null; then
-              echo '[CTH] 🟢 KEX_READY (আগেই চলছে)'; __RET__; exit 0
-            fi
-            if [ ! -f "§ROOTFS/home/kali/.vnc/passwd" ] && [ ! -f "§ROOTFS/root/.vnc/passwd" ]; then
-            __PASSWD_BLOCK__
-            fi
+            __LOCAL_GATE__
             echo '[CTH] ⏳ পুরনো KeX বন্ধ করে নতুন চালু করছি…'
             timeout 25 nethunter kex stop </dev/null >/dev/null 2>&1 || true
             : > "§HOME/kex.log"
@@ -424,14 +461,15 @@ class MainActivity : AppCompatActivity() {
               sleep 2
             done
             if [ "§READY" = 1 ]; then
-              echo '[CTH] 🟢 KEX_READY — CTH অ্যাপে পাসওয়ার্ড দিয়ে ডেস্কটপে ঢোকো'
+              echo '[CTH] 🟢 KEX_READY — CTH অ্যাপ থেকে ডেস্কটপ খুলবে'
               __RET__
             else
               echo '[CTH] ❌ KeX চালু হয়নি। আসল কারণ (kex.log শেষ লাইন):'
               tail -20 "§HOME/kex.log" 2>/dev/null
-              echo '[CTH] পরের ধাপ: ১) CTH অ্যাপে 🛠️ Kali মেরামত চাপো  ২) nethunter kex passwd দিয়ে পাসওয়ার্ড আবার সেট করো  ৩) এই স্ক্রিনের স্ক্রিনশট পাঠাও'
+              echo '[CTH] পরের ধাপ: ১) CTH অ্যাপে 🛠️ Kali মেরামত চাপো  ২) ⚡ পাসওয়ার্ড ছাড়া অটো কানেক্ট আবার চাপো  ৩) এই স্ক্রিনের স্ক্রিনশট পাঠাও'
             fi
             """.trimIndent())
+                .replace("__LOCAL_GATE__", localGate)
                 .replace("__PASSWD_BLOCK__", passwdBlock)
                 .replace("__RET__", ret)
         }
@@ -451,9 +489,54 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface fun openVncAuto(password: String): String {
+            if (!password.matches(Regex("[A-Za-z0-9]{6,8}"))) return openVncLocal()
             val i = Intent(this@MainActivity, VncActivity::class.java)
             i.putExtra("password", password); i.putExtra("auto", true)
             startActivity(i); return "Kali ডেস্কটপ খুলছে 🖥️"
+        }
+
+        /**
+         * One-button passwordless connect. The generated credential stays in
+         * native code / Android Keystore; JavaScript only receives status.
+         */
+        @JavascriptInterface fun autoConnectNoPassword(): String {
+            val credential = LocalKexCredential.getOrCreate(this@MainActivity)
+            return sendToTermux(
+                kexStartScript(false, credential.password, credential.syncId),
+                background = true
+            )
+        }
+
+        @JavascriptInterface fun openTermuxAndStartNoPassword(): String {
+            if (!installed("com.termux")) return "আগে Termux (F-Droid) ইনস্টল করো"
+            val credential = LocalKexCredential.getOrCreate(this@MainActivity)
+            val i = packageManager.getLaunchIntentForPackage("com.termux")
+            if (i != null) startActivity(i)
+            Handler(Looper.getMainLooper()).postDelayed(
+                {
+                    sendToTermux(
+                        kexStartScript(true, credential.password, credential.syncId),
+                        background = false
+                    )
+                }, 1800)
+            return "Termux খুলছে — লোকাল অটো পাসওয়ার্ড সিঙ্ক হয়ে ডেস্কটপে ফিরবে"
+        }
+
+        /** Open VNC with the encrypted local credential; no password extra. */
+        @JavascriptInterface fun openVncLocal(): String {
+            LocalKexCredential.getOrCreate(this@MainActivity)
+            val i = Intent(this@MainActivity, VncActivity::class.java)
+            i.putExtra("localAuto", true); i.putExtra("auto", true)
+            startActivity(i); return "পাসওয়ার্ড ছাড়া Kali ডেস্কটপ খুলছে 🖥️"
+        }
+
+        /** Generate a fresh local credential and force KeX to re-sync. */
+        @JavascriptInterface fun resetLocalKexPassword(): String {
+            val credential = LocalKexCredential.reset(this@MainActivity)
+            return sendToTermux(
+                kexStartScript(false, credential.password, credential.syncId, forceLocalSync = true),
+                background = true
+            )
         }
 
         /**
@@ -476,7 +559,7 @@ class MainActivity : AppCompatActivity() {
          *  - final integrity verify before passwd/KeX; honest failure with
          *    the missing files + free space instead of a proot error
          */
-        private fun installScript(password: String): String {
+        private fun installScript(password: String, localSyncId: String = ""): String {
             return shellPrelude() + sh("""
             # CTH-SCRIPT install-repair
             echo '=== CTH Kali মেরামত / ইনস্টল (resume সহ) ==='
@@ -587,6 +670,7 @@ class MainActivity : AppCompatActivity() {
               echo '[CTH] ❌ KeX পাসওয়ার্ড সেট হয়নি — উপরের এরর দেখো, স্ক্রিনশট পাঠাও'
               exit 0
             fi
+            __MARKER_WRITE__
             echo '[CTH] 🔑 KeX পাসওয়ার্ড সেট হয়েছে'
             timeout 25 nethunter kex stop </dev/null >/dev/null 2>&1 || true
             : > "§HOME/kex.log"
@@ -605,7 +689,14 @@ class MainActivity : AppCompatActivity() {
               echo '[CTH] পরের ধাপ: আবার 🛠️ মেরামত চাপো, অথবা এই স্ক্রিনের স্ক্রিনশট পাঠাও'
             fi
             echo '=== CTH Kali মেরামত/ইনস্টল শেষ ==='
-            """.trimIndent()).replace("__PASS__", password)
+            """.trimIndent())
+                .replace("__PASS__", password)
+                .replace("__MARKER_WRITE__", if (localSyncId.matches(Regex("[a-f0-9]{32}"))) sh("""
+              mkdir -p "§ROOTFS/home/kali/.vnc"
+              printf '%s' '__SYNC_ID__' > "§ROOTFS/home/kali/.vnc/.cth-local-sync"
+              chmod 600 "§ROOTFS/home/kali/.vnc/.cth-local-sync" 2>/dev/null || true
+              """.trimIndent()).replace("__SYNC_ID__", localSyncId)
+                else sh("""rm -f "§ROOTFS/home/kali/.vnc/.cth-local-sync" """.trimIndent()))
         }
 
         /**
@@ -615,9 +706,13 @@ class MainActivity : AppCompatActivity() {
          * starts KeX and waits for port 5901.
          */
         @JavascriptInterface fun runAutoInstall(password: String): String {
-            if (!password.matches(Regex("[A-Za-z0-9]{6,8}")))
-                return "KeX পাসওয়ার্ড ৬–৮ অক্ষরের ইংরেজি/সংখ্যা দাও"
             if (!installed("com.termux")) return "আগে Termux (F-Droid) ইনস্টল করো"
+            if (password.isBlank()) {
+                val credential = LocalKexCredential.getOrCreate(this@MainActivity)
+                return sendToTermux(installScript(credential.password, credential.syncId))
+            }
+            if (!password.matches(Regex("[A-Za-z0-9]{6,8}")))
+                return "KeX পাসওয়ার্ড ৬–৮ অক্ষরের ইংরেজি/সংখ্যা দাও, অথবা ফাঁকা রেখে লোকাল অটো পাসওয়ার্ড ব্যবহার করো"
             return sendToTermux(installScript(password))
         }
 
@@ -628,13 +723,17 @@ class MainActivity : AppCompatActivity() {
          * re-extract -> verify -> KeX). Archive is kept for future repairs.
          */
         @JavascriptInterface fun repairKali(password: String): String {
-            if (!password.matches(Regex("[A-Za-z0-9]{6,8}")))
-                return "KeX পাসওয়ার্ড ৬–৮ অক্ষরের ইংরেজি/সংখ্যা দাও"
             if (!installed("com.termux")) return "আগে Termux (F-Droid) ইনস্টল করো"
+            val credential = if (password.isBlank())
+                LocalKexCredential.getOrCreate(this@MainActivity) else null
+            if (credential == null && !password.matches(Regex("[A-Za-z0-9]{6,8}")))
+                return "KeX পাসওয়ার্ড ৬–৮ অক্ষরের ইংরেজি/সংখ্যা দাও, অথবা ফাঁকা রেখে লোকাল অটো পাসওয়ার্ড ব্যবহার করো"
+            val effectivePassword = credential?.password ?: password
+            val effectiveSyncId = credential?.syncId ?: ""
             val i = packageManager.getLaunchIntentForPackage("com.termux")
             if (i != null) startActivity(i)
             Handler(Looper.getMainLooper()).postDelayed(
-                { sendToTermux(installScript(password), background = false) }, 1500)
+                { sendToTermux(installScript(effectivePassword, effectiveSyncId), background = false) }, 1500)
             return "🛠️ মেরামত শুরু — Termux-এ ধাপগুলো দেখা যাবে। archive থাকলে ডাউনলোড ছাড়াই re-extract, না থাকলে resume ডাউনলোড। Termux বন্ধ কোরো না"
         }
 

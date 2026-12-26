@@ -82,7 +82,7 @@ class VncActivity : Activity() {
         clockHandler.post(clockTick)
         bar.addView(btn("⊞ Kali") { sendKey(0xffeb) })                 // Super key -> XFCE menu
         bar.addView(btn("⌨ Terminal") { sendCombo(0xffe3, 0xffe9, 't'.code) }) // Ctrl+Alt+T
-        bar.addView(btn("▶ Connect") { askPassword() })
+        bar.addView(btn("⚡ Auto") { connectLocal() })
         bar.addView(btn("⌨️ Type") { askType() })
         bar.addView(btn("⏎") { sendKey(0xff0d) })
         bar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
@@ -94,13 +94,22 @@ class VncActivity : Activity() {
         root.addView(bar)
         setContentView(root)
         val autoPass = intent.getStringExtra("password")
-        if (intent.getBooleanExtra("auto", false) && !autoPass.isNullOrEmpty()) {
+        if (intent.getBooleanExtra("localAuto", false)) {
+            connectLocal()
+        } else if (intent.getBooleanExtra("auto", false) && !autoPass.isNullOrEmpty()) {
             setStatus("🖥️ Kali ডেস্কটপে নিজে যুক্ত হচ্ছে… (landscape)")
             connect(autoPass)
         } else askPassword()
     }
 
     private fun setStatus(t: String) = runOnUiThread { status.text = t }
+    /** Passwordless local connect: credential is read only in native code. */
+    private fun connectLocal() {
+        val credential = LocalKexCredential.getOrCreate(this)
+        setStatus("⚡ পাসওয়ার্ড ছাড়া লোকাল অটো কানেক্ট হচ্ছে…")
+        connect(credential.password)
+    }
+
     /** Full desktop login window: password -> desktop. No small dialog. */
     private fun askPassword() {
         val input = EditText(this).apply {
@@ -115,13 +124,17 @@ class VncActivity : Activity() {
                 setTextColor(Color.rgb(61, 255, 122))
             })
             addView(TextView(this@VncActivity).apply {
-                text = "127.0.0.1 : 5901 · user kali\nপাসওয়ার্ড দিলেই ডেস্কটপ খুলবে"
+                text = "127.0.0.1 : 5901 · user kali\n⚡ বাটন চাপলেই পাসওয়ার্ড ছাড়া ডেস্কটপ খুলবে"
                 textSize = 14f; gravity = android.view.Gravity.CENTER; setTextColor(Color.rgb(143, 216, 255))
                 setPadding(0, 16, 0, 24)
             })
             addView(input)
             addView(Button(this@VncActivity).apply {
-                text = "🖥️ ডেস্কটপে ঢোকো"; textSize = 17f
+                text = "⚡ পাসওয়ার্ড ছাড়া অটো কানেক্ট"; textSize = 17f
+                setOnClickListener { connectLocal() }
+            })
+            addView(Button(this@VncActivity).apply {
+                text = "🖥️ পাসওয়ার্ড দিয়ে ঢোকো"; textSize = 17f
                 setOnClickListener {
                     val pw = input.text.toString().trim()
                     if (pw.length in 6..8) connect(pw)
