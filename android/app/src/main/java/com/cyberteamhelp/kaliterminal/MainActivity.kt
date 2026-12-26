@@ -523,6 +523,7 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface fun openVncAuto(password: String): String {
             if (!password.matches(Regex("[A-Za-z0-9]{6,8}"))) return openVncLocal()
             val i = Intent(this@MainActivity, VncActivity::class.java)
+            i.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             i.putExtra("password", password); i.putExtra("auto", true)
             startActivity(i); return "Kali ডেস্কটপ খুলছে 🖥️"
         }
@@ -558,6 +559,9 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface fun openVncLocal(): String {
             LocalKexCredential.getOrCreate(this@MainActivity)
             val i = Intent(this@MainActivity, VncActivity::class.java)
+            // Persistent session: bring the already-connected desktop forward
+            // instead of opening a second VNC connection every time.
+            i.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             i.putExtra("localAuto", true); i.putExtra("auto", true)
             startActivity(i); return "পাসওয়ার্ড ছাড়া Kali ডেস্কটপ খুলছে 🖥️"
         }

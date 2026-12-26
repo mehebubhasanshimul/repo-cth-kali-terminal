@@ -38,7 +38,7 @@ input.pass{width:100%;padding:13px;border-radius:12px;border:1px solid #1e7a3a;b
 #updCard .rocket{font-size:44px;animation:bob 1.4s ease-in-out infinite}
 footer{position:fixed;left:0;right:0;bottom:0;background:#020b18ee;padding:10px;text-align:center;font-size:11px;color:#8fd8ff;border-top:1px solid #14532d}
 </style></head><body>
-<h1>🐉 CTH KALI TERMINAL</h1><div class="sub">MEHEBUB HASAN SHIMUL · CYBER TEAM HELP · v1.8.0</div>
+<h1>🐉 CTH KALI TERMINAL</h1><div class="sub">MEHEBUB HASAN SHIMUL · CYBER TEAM HELP · v1.8.1</div>
 <div><span class="badge" id="bTermux">Termux: চেক হচ্ছে…</span><span class="badge" id="bBvnc">bVNC: চেক হচ্ছে…</span><span class="badge" id="bKeep">Keep-Alive: OFF</span></div>
 
 
@@ -339,6 +339,9 @@ function loginDesktop(){
   if(open){setConn(4,'🖥️ ডেস্কটপ খুলছে…');log('$ '+B.openVncAuto(pass))}
   else{pendingPass=pass;setConn(3,'⏳ পাসওয়ার্ড নেওয়া হয়েছে — KeX তৈরি হলেই নিজে ডেস্কটপ খুলবে');autoConnect(true)}
 }
+// v1.8.1: app open = auto desktop. KeX session is persistent and local
+// (127.0.0.1), so this works offline; internet only for download/update.
+pendingNoPassword=true;
 setTimeout(()=>autoConnect(false),600);
 
 refresh();setInterval(refresh,4000);

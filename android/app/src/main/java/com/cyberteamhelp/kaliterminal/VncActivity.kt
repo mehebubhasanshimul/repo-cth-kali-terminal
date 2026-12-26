@@ -307,6 +307,22 @@ class VncActivity : Activity() {
         } catch (_: Exception) {} }
     }
     override fun onDestroy() { disconnect(); super.onDestroy() }
+    // Persistent session (v1.8.1): reopening the app brings this activity
+    // forward; if already connected, keep the same VNC connection and just
+    // refresh — no reconnect, no password. The XFCE session itself lives in
+    // KeX on 127.0.0.1 and survives VNC disconnect/background; it works fully
+    // offline (internet is only needed for download/update).
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent); setIntent(intent)
+        if (running && out != null && framesReceived > 0) {
+            setStatus("🟢 আগের ডেস্কটপ সেশনই চলছে — আবার কানেক্ট লাগবে না · ফ্রেম $framesReceived")
+            fullRefresh()
+        } else if (intent.getBooleanExtra("localAuto", false)) connectLocal()
+    }
+    override fun onResume() {
+        super.onResume()
+        if (running && out != null && framesReceived > 0) fullRefresh()
+    }
 
     private fun discardFully(inp: DataInputStream, n: Int) {
         var left = n; val buf = ByteArray(minOf(8192, maxOf(1, n)))
