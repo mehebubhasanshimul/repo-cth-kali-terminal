@@ -809,7 +809,7 @@ class MainActivity : AppCompatActivity() {
             val script = when {
                 action == "checkAll" -> head +
                     "echo '[CTH] apt প্যাকেজ (dpkg) তালিকার প্রথম অংশ:'\n" +
-                    "nethunter dpkg-query -W -f='\\${Package}\\n' 2>/dev/null | head -100\n" +
+                    "nethunter dpkg --get-selections 2>/dev/null | head -100\n" +
                     "echo '[CTH] GitHub টুলস (~/cth-tools):'\n" +
                     "nethunter bash -lc 'ls -1 ~/cth-tools 2>/dev/null || echo \"(এখনো কোনো GitHub টুল ক্লোন করা হয়নি)\"'\n"
                 method == "apt" -> {
