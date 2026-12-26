@@ -101,13 +101,38 @@ class VncActivity : Activity() {
     }
 
     private fun setStatus(t: String) = runOnUiThread { status.text = t }
+    /** Full desktop login window: password -> desktop. No small dialog. */
     private fun askPassword() {
-        val input = EditText(this).apply { hint = "KeX পাসওয়ার্ড (nethunter kex passwd দিয়ে সেট করা)"; inputType = 0x81 }
-        AlertDialog.Builder(this).setTitle("Kali ডেস্কটপে Connect")
-            .setMessage("127.0.0.1 : 5901 — আগে Termux-এ KeX Start করে নাও।")
-            .setView(input)
-            .setPositiveButton("Connect") { _, _ -> connect(input.text.toString()) }
-            .setNegativeButton("পরে", null).show()
+        val input = EditText(this).apply {
+            hint = "KeX পাসওয়ার্ড"; inputType = 0x81; textSize = 18f
+            setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); gravity = android.view.Gravity.CENTER
+        }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = android.view.Gravity.CENTER
+            setPadding(60, 40, 60, 40); setBackgroundColor(Color.rgb(4, 20, 13))
+            addView(TextView(this@VncActivity).apply {
+                text = "🐉\nKali ডেস্কটপ লগইন"; textSize = 26f; gravity = android.view.Gravity.CENTER
+                setTextColor(Color.rgb(61, 255, 122))
+            })
+            addView(TextView(this@VncActivity).apply {
+                text = "127.0.0.1 : 5901 · user kali\nপাসওয়ার্ড দিলেই ডেস্কটপ খুলবে"
+                textSize = 14f; gravity = android.view.Gravity.CENTER; setTextColor(Color.rgb(143, 216, 255))
+                setPadding(0, 16, 0, 24)
+            })
+            addView(input)
+            addView(Button(this@VncActivity).apply {
+                text = "🖥️ ডেস্কটপে ঢোকো"; textSize = 17f
+                setOnClickListener {
+                    val pw = input.text.toString().trim()
+                    if (pw.length in 6..8) connect(pw)
+                    else setStatus("⚠️ KeX পাসওয়ার্ড ৬–৮ অক্ষর দাও")
+                }
+            })
+            addView(Button(this@VncActivity).apply {
+                text = "■ বন্ধ করো"; setOnClickListener { disconnect(); finish() }
+            })
+        }
+        AlertDialog.Builder(this).setView(card).setCancelable(false).show()
     }
     private fun askType() {
         val input = EditText(this).apply { hint = "যা টাইপ করতে চাও লেখো" }
@@ -219,7 +244,7 @@ class VncActivity : Activity() {
                     }
                 }
             } catch (e: Exception) {
-                if (running) setStatus("🔴 যুক্ত হয়নি: ${e.message} — KeX Start করেছো তো? পাসওয়ার্ড ঠিক?")
+                if (running) { setStatus("🔴 যুক্ত হয়নি: ${e.message} — পাসওয়ার্ড ভুল হলে আবার দাও, KeX বন্ধ থাকলে অ্যাপের অটো-কানেক্ট চালাও"); runOnUiThread { askPassword() } }
             }
         }
     }

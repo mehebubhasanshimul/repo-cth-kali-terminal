@@ -92,9 +92,16 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        val needPerms = mutableListOf<String>()
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
-            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 5)
+            needPerms.add(Manifest.permission.POST_NOTIFICATIONS)
+        // com.termux.permission.RUN_COMMAND is a dangerous permission: declaring it
+        // in the manifest is NOT enough, it must be granted at runtime or every
+        // command to Termux silently fails (the v1.2.0 "connect হয় না" bug).
+        if (ContextCompat.checkSelfPermission(this, "com.termux.permission.RUN_COMMAND") != PackageManager.PERMISSION_GRANTED)
+            needPerms.add("com.termux.permission.RUN_COMMAND")
+        if (needPerms.isNotEmpty()) ActivityCompat.requestPermissions(this, needPerms.toTypedArray(), 5)
         web = WebView(this)
         web.settings.javaScriptEnabled = true; web.settings.domStorageEnabled = true
         web.settings.useWideViewPort = true; web.settings.loadWithOverviewMode = false; web.settings.textZoom = 100
@@ -173,8 +180,8 @@ class MainActivity : AppCompatActivity() {
             return "unknown"
         }
         @JavascriptInterface fun appVersion(): String = try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "1.2.0"
-        } catch (_: Exception) { "1.2.0" }
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "1.3.0"
+        } catch (_: Exception) { "1.3.0" }
 
         /** Latest GitHub release; UI shows popup ONLY if newer than installed. */
         @JavascriptInterface fun checkUpdate(): String {
@@ -259,6 +266,53 @@ class MainActivity : AppCompatActivity() {
             Socket().use { it.connect(InetSocketAddress("127.0.0.1", 5901), 900); true }
         } catch (_: Exception) { false }
 
+        /** Connection diagnosis shown in the app so a failure stage is visible. */
+        @JavascriptInterface fun diag(): String = JSONObject()
+            .put("termux", installed("com.termux"))
+            .put("runCmdPerm", ContextCompat.checkSelfPermission(this@MainActivity,
+                "com.termux.permission.RUN_COMMAND") == PackageManager.PERMISSION_GRANTED)
+            .put("port", portOpen())
+            .put("keep", getSharedPreferences("cth", MODE_PRIVATE).getBoolean("keep", false)).toString()
+
+        @JavascriptInterface fun requestRunCmdPerm(): String {
+            ActivityCompat.requestPermissions(this@MainActivity,
+                arrayOf("com.termux.permission.RUN_COMMAND"), 6)
+            return "Termux কমান্ডের পারমিশন চাওয়া হয়েছে — Allow দাও"
+        }
+
+        private fun kexStartScript(returnToApp: Boolean): String = """
+            echo '=== CTH Kali auto-connect ==='
+            mkdir -p ~/.termux
+            grep -q allow-external-apps ~/.termux/termux.properties 2>/dev/null || echo 'allow-external-apps=true' >> ~/.termux/termux.properties
+            if ! command -v nethunter >/dev/null 2>&1; then
+              echo '[CTH] Kali এখনো ইনস্টল হয়নি — CTH অ্যাপে অটো সেটআপ চালাও'
+              ${if (returnToApp) "am start -n com.cyberteamhelp.kaliterminal/.MainActivity >/dev/null 2>&1" else ""}
+              exit 0
+            fi
+            if (echo > /dev/tcp/127.0.0.1/5901) 2>/dev/null; then echo '[CTH] KEX_READY (আগেই চলছে)';
+            else
+              nethunter kex stop >/dev/null 2>&1 || true
+              nohup nethunter kex > "${'$'}HOME/kex.log" 2>&1 &
+              for i in ${'$'}(seq 1 60); do
+                if (echo > /dev/tcp/127.0.0.1/5901) 2>/dev/null; then echo '[CTH] KEX_READY'; break; fi
+                sleep 2
+              done
+            fi
+            ${if (returnToApp) "am start -n com.cyberteamhelp.kaliterminal/.MainActivity >/dev/null 2>&1; echo '[CTH] CTH অ্যাপে ফিরিয়ে দিলাম — পাসওয়ার্ড দাও'" else ""}
+        """.trimIndent()
+
+        /** Background: start KeX without leaving this app. */
+        @JavascriptInterface fun autoStartKex(): String = sendToTermux(kexStartScript(false), background = true)
+
+        /** Foreground fallback: open Termux visibly, start KeX, script returns to this app. */
+        @JavascriptInterface fun openTermuxAndStart(): String {
+            if (!installed("com.termux")) return "আগে Termux (F-Droid) ইনস্টল করো"
+            val i = packageManager.getLaunchIntentForPackage("com.termux")
+            if (i != null) startActivity(i)
+            Handler(Looper.getMainLooper()).postDelayed({ sendToTermux(kexStartScript(true), background = false) }, 1800)
+            return "Termux খুলছে — KeX চালু হলে নিজে এই অ্যাপে ফিরবে, তারপর পাসওয়ার্ড দাও"
+        }
+
         @JavascriptInterface fun openVncAuto(password: String): String {
             val i = Intent(this@MainActivity, VncActivity::class.java)
             i.putExtra("password", password); i.putExtra("auto", true)
@@ -315,7 +369,7 @@ class MainActivity : AppCompatActivity() {
             return sendToTermux(script)
         }
 
-        private fun sendToTermux(script: String): String {
+        private fun sendToTermux(script: String, background: Boolean = false): String {
             if (!installed("com.termux")) return "আগে Termux (F-Droid) ইনস্টল করো"
             return try {
                 val i = Intent().apply {
@@ -324,7 +378,7 @@ class MainActivity : AppCompatActivity() {
                     putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/bash")
                     putExtra("com.termux.RUN_COMMAND_ARGUMENTS", arrayOf("-c", script))
                     putExtra("com.termux.RUN_COMMAND_WORKDIR", "/data/data/com.termux/files/home")
-                    putExtra("com.termux.RUN_COMMAND_BACKGROUND", false)
+                    putExtra("com.termux.RUN_COMMAND_BACKGROUND", background)
                     putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", "0")
                 }
                 startService(i)

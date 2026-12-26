@@ -38,10 +38,28 @@ input.pass{width:100%;padding:13px;border-radius:12px;border:1px solid #1e7a3a;b
 #updCard .rocket{font-size:44px;animation:bob 1.4s ease-in-out infinite}
 footer{position:fixed;left:0;right:0;bottom:0;background:#020b18ee;padding:10px;text-align:center;font-size:11px;color:#8fd8ff;border-top:1px solid #14532d}
 </style></head><body>
-<h1>🐉 CTH KALI TERMINAL</h1><div class="sub">MEHEBUB HASAN SHIMUL · CYBER TEAM HELP · v1.2.0</div>
+<h1>🐉 CTH KALI TERMINAL</h1><div class="sub">MEHEBUB HASAN SHIMUL · CYBER TEAM HELP · v1.3.0</div>
 <div><span class="badge" id="bTermux">Termux: চেক হচ্ছে…</span><span class="badge" id="bBvnc">bVNC: চেক হচ্ছে…</span><span class="badge" id="bKeep">Keep-Alive: OFF</span></div>
 
 
+
+<div class="hero" id="loginCard">
+<div style="font-size:52px">🐉</div>
+<b style="font-size:21px;color:#3dff7a">Kali ডেস্কটপ লগইন</b>
+<p style="font-size:13px;line-height:1.65;margin:8px 0">অ্যাপ খুললেই Termux নিজে চালু হয়ে KeX ডেস্কটপে যুক্ত হবে। তুমি শুধু <b>KeX পাসওয়ার্ড</b> দিয়ে ঢোকো।</p>
+<div id="connSteps" class="steps">
+<div data-c="1">📱 ১. Termux আছে কিনা</div>
+<div data-c="2">🔑 ২. Termux কমান্ডের পারমিশন</div>
+<div data-c="3">🖥️ ৩. KeX ডেস্কটপ সার্ভার (5901)</div>
+<div data-c="4">🔐 ৪. পাসওয়ার্ড দিয়ে ডেস্কটপ</div>
+</div>
+<div id="connStatus" style="font-size:13.5px;color:#8fd8ff;min-height:22px">⏳ অটো-কানেক্ট হচ্ছে…</div>
+<input class="pass" id="loginPass" type="password" maxlength="8" placeholder="KeX পাসওয়ার্ড (৬–৮ অক্ষর)" autocomplete="off" onkeydown="if(event.key==='Enter')loginDesktop()">
+<button class="big" id="loginBtn" onclick="loginDesktop()">🖥️ ডেস্কটপে ঢোকো</button>
+<div class="row"><button class="alt" onclick="autoConnect(true)">🔄 আবার অটো-কানেক্ট</button>
+<button class="alt" onclick="if(B&&B.openTermuxAndStart)log('$ '+B.openTermuxAndStart())">📱 Termux খুলে চালু করো</button></div>
+<p class="warn" style="font-size:12px;line-height:1.6">Kali এখনো ইনস্টল না হলে নিচের অটো সেটআপ একবার চালাতে হবে। পাসওয়ার্ড অ্যাপে সেভ হয় না। এটা Kali Linux ডেস্কটপ, Windows নয়।</p>
+</div>
 <div class="hero">
 <div class="matrix">01001011 01000001 01001100 01001001 · CTH · KALI · LINUX ·</div>
 <b style="font-size:19px;color:#3dff7a">🚀 এক ট্যাপে অটো সেটআপ</b>
@@ -239,6 +257,49 @@ function startUpdate(){
   }catch(e){}},600);
 }
 checkForUpdate();
+
+
+// ---- v1.3.0 auto-connect: app open -> Termux/KeX auto start -> login -> desktop ----
+let connTimer=null, connTries=0, pendingPass="", termuxOpened=false;
+function setConn(n,msg){document.querySelectorAll('#connSteps div').forEach(d=>{const k=+d.dataset.c;d.className=k<n?"done":(k===n?"on":"")});
+  if(msg)$('connStatus').textContent=msg}
+function autoConnect(manual){
+  if(!(B&&B.diag)){$('connStatus').textContent='(browser preview) আসল অ্যাপে অটো-কানেক্ট হবে';return}
+  keep(true); connTries=0; termuxOpened=false;
+  let d; try{d=JSON.parse(B.diag())}catch(e){d={}}
+  if(!d.termux){setConn(1,'❌ Termux নেই — F-Droid থেকে Termux ইনস্টল করো, তারপর আবার খোলো');return}
+  setConn(2,'✅ Termux আছে');
+  if(!d.runCmdPerm){setConn(2,'🔑 Termux কমান্ডের পারমিশন দাও — Allow চাপো');
+    log('$ '+B.requestRunCmdPerm());
+    setTimeout(()=>autoConnect(true),4000); return}
+  setConn(3,'✅ পারমিশন ঠিক আছে — KeX ডেস্কটপ চালু করছি…');
+  if(!d.port) log('$ '+B.autoStartKex());
+  clearInterval(connTimer);
+  connTimer=setInterval(pollConn,2000); pollConn();
+}
+function pollConn(){
+  connTries++;
+  let open=false; try{open=B.portOpen()}catch(e){}
+  if(open){clearInterval(connTimer);setConn(4,'🟢 ডেস্কটপ তৈরি — পাসওয়ার্ড দিয়ে ঢোকো');
+    if(pendingPass){const p=pendingPass;pendingPass="";log('$ '+B.openVncAuto(p))}
+    else $('loginPass').focus();
+    return}
+  setConn(3,'⏳ KeX চালু হচ্ছে… ('+(connTries*2)+' সেকেন্ড) পাসওয়ার্ড দিয়ে রাখতে পারো, তৈরি হলেই নিজে ঢুকবে');
+  if(connTries===14&&!termuxOpened){termuxOpened=true;
+    setConn(3,'📱 Termux সামনে খুলছি — KeX চালু হলে নিজে এই অ্যাপে ফিরবে');
+    log('$ '+B.openTermuxAndStart());}
+  if(connTries>75){clearInterval(connTimer);
+    setConn(3,'⚠️ KeX চালু হয়নি — Kali ইনস্টল আছে তো? না থাকলে নিচে অটো সেটআপ চালাও; থাকলে Termux-এ nethunter kex passwd দিয়ে পাসওয়ার্ড সেট করো')}
+}
+function loginDesktop(){
+  const pass=$('loginPass').value.trim()||$('kexPass').value.trim();
+  if(!/^[A-Za-z0-9]{6,8}$/.test(pass)){$('connStatus').textContent='⚠️ KeX পাসওয়ার্ড ৬–৮ অক্ষরের ইংরেজি/সংখ্যা দাও';$('loginPass').focus();return}
+  if(!(B&&B.portOpen)){$('connStatus').textContent='(preview) আসল অ্যাপে ডেস্কটপ খুলবে';return}
+  let open=false; try{open=B.portOpen()}catch(e){}
+  if(open){setConn(4,'🖥️ ডেস্কটপ খুলছে…');log('$ '+B.openVncAuto(pass))}
+  else{pendingPass=pass;setConn(3,'⏳ পাসওয়ার্ড নেওয়া হয়েছে — KeX তৈরি হলেই নিজে ডেস্কটপ খুলবে');autoConnect(true)}
+}
+setTimeout(()=>autoConnect(false),600);
 
 refresh();setInterval(refresh,4000);
 </script></body></html>

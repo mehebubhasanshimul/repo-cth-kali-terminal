@@ -32,3 +32,9 @@ Developer: **MEHEBUB HASAN SHIMUL · CYBER TEAM HELP**
 ## Build
 GitHub Actions: `.github/workflows/build-apk.yml` (রিপোতে পেস্ট করতে হয় — workflow permission নেই)।
 আগে খালি public repo `cth-kali-terminal` তৈরি করো, তারপর সোর্স পুশ + workflow পেস্ট → APK release `v1.2.0`।
+
+## v1.3.0 — অটো-কানেক্ট + ডেস্কটপ লগইন
+- অ্যাপ খুললেই: Keep-Alive ON → Termux/পারমিশন/KeX (5901) চেক → KeX বন্ধ থাকলে Termux-কে ব্যাকগ্রাউন্ডে চালু করার কমান্ড → ২৮ সেকেন্ডে না হলে Termux সামনে খুলে চালু করে নিজে অ্যাপে ফেরে।
+- লগইন উইন্ডোতে KeX পাসওয়ার্ড দিলেই ডেস্কটপ; KeX তৈরি না হলে পাসওয়ার্ড ধরে রেখে তৈরি হলেই নিজে ঢোকে। পাসওয়ার্ড সেভ হয় না।
+- ফিক্স: `com.termux.permission.RUN_COMMAND` dangerous পারমিশন runtime-এ চাওয়া হয়নি বলে v1.2.0-তে Termux কমান্ড নীরবে ব্যর্থ হতো — এখন অ্যাপ খুললেই Allow চাইবে।
+- Kali ইনস্টল না থাকলে অটো সেটআপ একবার চালাতে হবে; KeX পাসওয়ার্ড সেট না থাকলে `nethunter kex passwd` লাগবে।
