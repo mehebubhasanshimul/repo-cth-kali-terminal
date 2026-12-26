@@ -108,7 +108,7 @@ class MainActivity : AppCompatActivity() {
         web.addJavascriptInterface(Bridge(), "CTHNative")
         val frame = FrameLayout(this); frame.addView(web, FrameLayout.LayoutParams(-1, -1))
         val splash = TextView(this).apply {
-            text = "🐉\nCTH KALI TERMINAL\nv2.1.0 · সরাসরি ডেস্কটপ\nMEHEBUB HASAN SHIMUL · CYBER TEAM HELP"
+            text = "🐉\nCTH KALI TERMINAL\nv2.2.0 · সরাসরি ডেস্কটপ\nMEHEBUB HASAN SHIMUL · CYBER TEAM HELP"
             gravity = Gravity.CENTER; textSize = 24f; setTextColor(Color.WHITE); setBackgroundColor(Color.rgb(3, 20, 13))
         }
         frame.addView(splash, FrameLayout.LayoutParams(-1, -1)); setContentView(frame)
@@ -180,8 +180,8 @@ class MainActivity : AppCompatActivity() {
             return "unknown"
         }
         @JavascriptInterface fun appVersion(): String = try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "2.1.0"
-        } catch (_: Exception) { "2.1.0" }
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "2.2.0"
+        } catch (_: Exception) { "2.2.0" }
 
         /** Latest GitHub release; UI shows popup ONLY if newer than installed. */
         @JavascriptInterface fun checkUpdate(): String {
@@ -788,6 +788,34 @@ class MainActivity : AppCompatActivity() {
 
         /** Sends a fixed, allowlisted command to Termux via its official RUN_COMMAND intent. */
         @JavascriptInterface fun runTermux(key: String): String {
+            // v2.2.0 PC-like App Store: fixed allowlist only (no arbitrary
+            // package names from JS). Foreground Termux = visible apt progress.
+            val apps = mapOf(
+                "app_firefox" to "firefox-esr", "app_chromium" to "chromium",
+                "app_libreoffice" to "libreoffice", "app_vlc" to "vlc",
+                "app_gimp" to "gimp", "app_vscode" to "code-oss",
+                "app_synaptic" to "synaptic", "app_files" to "thunar mousepad xfce4-terminal",
+                "app_dev" to "git python3 python3-pip nodejs npm build-essential",
+                "app_tools" to "htop fastfetch curl wget unzip zip",
+                "app_nmap" to "nmap", "app_wireshark" to "wireshark"
+            )
+            if (key == "aptUpdate" || apps.containsKey(key)) {
+                val pkgs = apps[key] ?: ""
+                val script = shellPrelude() + rootfsGateScript() + sh("""
+                    echo '=== CTH App Store (apt) ==='
+                    echo '[CTH] ধাপ 1/2 apt update (প্রগ্রেস এখানেই দেখা যাবে)…'
+                    timeout 600 nethunter sudo apt-get update || echo '[CTH] ⚠️ apt update ব্যর্থ/timeout — নেট দেখে আবার চাপো'
+                    __INSTALL__
+                    echo '[CTH] ✅ শেষ — ডেস্কটপে গিয়ে XFCE মেনু থেকে অ্যাপ খোলো। ARM64 প্যাকেজই চলবে; Windows .exe / x86 .deb চলবে না।'
+                    """.trimIndent()).replace("__INSTALL__",
+                    if (pkgs.isEmpty()) ":" else "echo '[CTH] ধাপ 2/2 ইনস্টল: $pkgs (বড় অ্যাপে কয়েক মিনিট, Termux বন্ধ কোরো না)…'
+" +
+                    "timeout 1800 nethunter sudo apt-get install -y $pkgs || echo '[CTH] ⚠️ ইনস্টল ব্যর্থ/timeout — উপরের apt লাইনের স্ক্রিনশট দাও'")
+                val i = packageManager.getLaunchIntentForPackage("com.termux")
+                if (i != null) startActivity(i)
+                Handler(Looper.getMainLooper()).postDelayed({ sendToTermux(script, background = false) }, 1200)
+                return "🛒 App Store: Termux-এ apt প্রগ্রেস দেখা যাবে — শেষ হলে ডেস্কটপের XFCE মেনু থেকে অ্যাপ খোলো"
+            }
             when (key) {
                 "kexStart" -> return sendToTermux(kexStartScript(false, ""))
                 "kexPasswd" -> return sendToTermux(

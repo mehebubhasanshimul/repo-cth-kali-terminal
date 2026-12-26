@@ -75,7 +75,7 @@ footer{position:fixed;left:0;right:0;bottom:0;background:rgba(2,11,24,.88);backd
 @media (prefers-reduced-motion:reduce){.logo,.ring .drag,.bar i,#updCard .rocket{animation:none}}
 </style></head><body>
 <div class="brand"><div class="logo">🐉</div><div>
-<h1>CTH KALI TERMINAL</h1><div class="sub">MEHEBUB HASAN SHIMUL · CYBER TEAM HELP · v2.1.0</div>
+<h1>CTH KALI TERMINAL</h1><div class="sub">MEHEBUB HASAN SHIMUL · CYBER TEAM HELP · v2.2.0</div>
 </div></div>
 <div class="pills"><span class="badge" id="bTermux">Termux: চেক হচ্ছে…</span><span class="badge" id="bBvnc">bVNC: চেক হচ্ছে…</span><span class="badge" id="bKeep">Keep-Alive: OFF</span></div>
 
@@ -102,6 +102,25 @@ footer{position:fixed;left:0;right:0;bottom:0;background:rgba(2,11,24,.88);backd
 <div class="tile" onclick="openDesktopNow()"><span class="ic">⚡</span><span>ডেস্কটপ এখনই</span></div>
 <div class="tile" onclick="var d=document.getElementById('settings');d.open=true;d.scrollIntoView({behavior:'smooth'})"><span class="ic">⚙️</span><span>সেটিংস</span></div>
 </div>
+
+<details class="sec" id="appStore" open><summary>🛒 ডেস্কটপ App Store (PC-র মতো অ্যাপ ইনস্টল)</summary><div class="inner">
+<p style="font-size:13px;line-height:1.65">বাটন চাপলেই Termux সামনে খুলে <b>apt প্রগ্রেস</b> দেখাবে। শেষ হলে ডেস্কটপে গিয়ে <b>XFCE মেনু</b> থেকে অ্যাপ খোলো। বড় অ্যাপে Wi-Fi + চার্জার + ফাঁকা জায়গা লাগবে।</p>
+<div class="tiles">
+<div class="tile" onclick="runCmd('app_firefox')"><span class="ic">🦊</span><span>Firefox</span></div>
+<div class="tile" onclick="runCmd('app_chromium')"><span class="ic">🌐</span><span>Chromium</span></div>
+<div class="tile" onclick="runCmd('app_libreoffice')"><span class="ic">📄</span><span>LibreOffice</span></div>
+<div class="tile" onclick="runCmd('app_vlc')"><span class="ic">🎬</span><span>VLC</span></div>
+<div class="tile" onclick="runCmd('app_gimp')"><span class="ic">🎨</span><span>GIMP</span></div>
+<div class="tile" onclick="runCmd('app_vscode')"><span class="ic">💻</span><span>VS Code (OSS)</span></div>
+<div class="tile" onclick="runCmd('app_synaptic')"><span class="ic">🛒</span><span>Synaptic Store</span></div>
+<div class="tile" onclick="runCmd('app_files')"><span class="ic">📁</span><span>Files+Editor</span></div>
+<div class="tile" onclick="runCmd('app_dev')"><span class="ic">🐍</span><span>Python+Git+Node</span></div>
+<div class="tile" onclick="runCmd('app_tools')"><span class="ic">🧰</span><span>htop+tools</span></div>
+<div class="tile" onclick="runCmd('app_nmap')"><span class="ic">📡</span><span>Nmap</span></div>
+<div class="tile" onclick="runCmd('aptUpdate')"><span class="ic">🔄</span><span>apt Update</span></div>
+</div>
+<p class="warn" style="font-size:12px;line-height:1.65">সৎ সীমা: ফোন ARM64 — শুধু ARM64 Linux অ্যাপ চলবে। Windows .exe, x86/x64 .deb, ভারী PC গেম চলবে না। proot-এ GPU acceleration নেই, LibreOffice/Chromium ধীর হতে পারে, RAM বেশি লাগতে পারে। নিজে খুঁজতে ডেস্কটপ টার্মিনালে: <b>apt search নাম</b> তারপর <b>sudo apt install নাম</b>।</p>
+</div></details>
 
 <details class="sec" id="setupCard"><summary>🚀 প্রথমবার সেটআপ (Kali ইনস্টল)</summary><div class="inner">
 <p style="font-size:13px;line-height:1.65">Kali ইনস্টল না থাকলে একবারই লাগবে: অ্যাপ নিজে অফিসিয়াল rootfs ডাউনলোড (প্রায় <b>১.৬ GB+</b>, resume সহ) + SHA-256 যাচাই + Termux-এ ইনস্টল করে ডেস্কটপ খুলবে। Wi-Fi + চার্জার, অন্তত ১২ GB ফাঁকা।</p>
@@ -363,7 +382,7 @@ function loginDesktop(){
   if(open){setConn(4,'🖥️ ডেস্কটপ খুলছে…');log('$ '+B.openVncAuto(pass))}
   else{pendingPass=pass;setConn(3,'⏳ পাসওয়ার্ড নেওয়া হয়েছে — KeX তৈরি হলেই নিজে ডেস্কটপ খুলবে');autoConnect(true)}
 }
-// v2.1.0: app open = direct passwordless desktop (no tap). KeX session is persistent and local
+// v2.2.0: app open = direct passwordless desktop (no tap). KeX session is persistent and local
 // (127.0.0.1), so this works offline; internet only for download/update.
 pendingNoPassword=true;
 setTimeout(()=>autoConnect(false),600);
