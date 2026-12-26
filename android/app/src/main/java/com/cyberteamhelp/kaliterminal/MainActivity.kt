@@ -180,8 +180,8 @@ class MainActivity : AppCompatActivity() {
             return "unknown"
         }
         @JavascriptInterface fun appVersion(): String = try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "1.4.0"
-        } catch (_: Exception) { "1.4.0" }
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "1.5.0"
+        } catch (_: Exception) { "1.5.0" }
 
         /** Latest GitHub release; UI shows popup ONLY if newer than installed. */
         @JavascriptInterface fun checkUpdate(): String {
@@ -282,79 +282,158 @@ class MainActivity : AppCompatActivity() {
         }
 
         /**
-         * KeX start with visible steps + hard timeouts. v1.3.0 hung blank at
-         * step 3: if no KeX/VNC password was set, `nethunter kex` prompts for
-         * one interactively and waits forever in the background (screenshot:
-         * Termux showed only the header). Fixes: detect launcher AND rootfs,
-         * detect missing VNC password, set it from the app password field if
-         * given, stdin from /dev/null so nothing can prompt-hang, timeout on
-         * kex stop, single-flight lock, and on failure print kex.log tail +
-         * exact next step instead of a blank screen.
+         * Shell prelude for every Termux script. Scripts are written with
+         * "§" standing for "$" (see sh()) so Kotlin string templates do not
+         * eat shell variables. Sets a real PATH (the screenshot showed
+         * $PATH=(null) inside proot) and defines rootfs integrity checks:
+         * a rootfs directory existing is NOT enough — the user's extract
+         * was half done, usr/bin/env was missing, and proot died with
+         * "'/usr/bin/env' not found ... $PATH=(null)". PATH was a symptom;
+         * the missing env binary was the cause.
+         */
+        private fun sh(script: String): String = script.replace("§", "$")
+
+        private fun shellPrelude(): String = sh("""
+            # CTH-SCRIPT prelude
+            export PREFIX="§{PREFIX:-/data/data/com.termux/files/usr}"
+            export HOME="§{HOME:-/data/data/com.termux/files/home}"
+            export PATH="§PREFIX/bin:/data/data/com.termux/files/usr/bin:/usr/bin:/bin:§{PATH:-}"
+            export TERM="§{TERM:-xterm-256color}"
+            cd "§HOME" 2>/dev/null || cd /data/data/com.termux/files/home
+            cth_rootfs_ok() {
+              [ -d "§1" ] || return 1
+              [ -x "§1/usr/bin/env" ] || return 1
+              [ -x "§1/usr/bin/bash" ] || return 1
+              [ -f "§1/etc/passwd" ] || return 1
+              grep -q '^kali:' "§1/etc/passwd" 2>/dev/null || return 1
+              [ -d "§1/home/kali" ] || return 1
+              return 0
+            }
+            cth_rootfs_missing() {
+              M=""
+              [ -x "§1/usr/bin/env" ] || M="§M usr/bin/env"
+              [ -x "§1/usr/bin/bash" ] || M="§M usr/bin/bash"
+              [ -f "§1/etc/passwd" ] || M="§M etc/passwd"
+              grep -q '^kali:' "§1/etc/passwd" 2>/dev/null || M="§M kali-user"
+              [ -d "§1/home/kali" ] || M="§M home/kali"
+              echo "§M"
+            }
+            cth_find_rootfs() {
+              for d in "§HOME/kali-arm64" "§HOME/kali-armhf" "§HOME"/kali-*; do
+                if [ -d "§d" ]; then echo "§d"; return 0; fi
+              done
+              return 1
+            }
+            mkdir -p ~/.termux
+            grep -q allow-external-apps ~/.termux/termux.properties 2>/dev/null || echo 'allow-external-apps=true' >> ~/.termux/termux.properties
+            """.trimIndent()) + "\n"
+
+        /** Gate for manual commands: never run nethunter against a half-extracted rootfs. */
+        private fun rootfsGateScript(): String = sh("""
+            ROOTFS=§(cth_find_rootfs)
+            if [ -z "§ROOTFS" ] || ! cth_rootfs_ok "§ROOTFS"; then
+              echo '[CTH] ❌ Kali rootfs অসম্পূর্ণ — extract অর্ধেক হয়েছে'
+              [ -n "§ROOTFS" ] && echo "[CTH] নেই:§(cth_rootfs_missing "§ROOTFS")"
+              echo '[CTH] এই কারণেই proot error: /usr/bin/env not found'
+              echo '[CTH] পরের ধাপ: CTH অ্যাপে 🛠️ Kali মেরামত বাটন চাপো (archive resume/re-extract হবে)'
+              exit 0
+            fi
+            """.trimIndent()) + "\n"
+
+        /**
+         * KeX start with visible steps + hard timeouts.
+         * v1.3.0 hung blank when no KeX password was set (fixed v1.4.0).
+         * v1.4.0 still said "Kali পাওয়া গেছে" for a half-extracted rootfs
+         * (only the folder was checked), then `nethunter kex passwd` died
+         * in proot ('/usr/bin/env' not found, $PATH=(null)) and the script
+         * misleadingly printed "পাসওয়ার্ড সেট শেষ". v1.5.0: integrity gate
+         * (usr/bin/env + bash + kali user) BEFORE any nethunter call, real
+         * PATH exported, password-set verified by the passwd file existing,
+         * and a clear repair next-step instead of a proot error.
          */
         private fun kexStartScript(returnToApp: Boolean, password: String = ""): String {
             val ret = if (returnToApp)
                 "am start -n com.cyberteamhelp.kaliterminal/.MainActivity >/dev/null 2>&1" else ":"
             val pass = if (password.matches(Regex("[A-Za-z0-9]{6,8}"))) password else ""
-            return """
-            echo '=== CTH Kali auto-connect ==='
-            mkdir -p ~/.termux
-            grep -q allow-external-apps ~/.termux/termux.properties 2>/dev/null || echo 'allow-external-apps=true' >> ~/.termux/termux.properties
-            LOCK="${'$'}HOME/.cth-kex-lock"
-            NOW=${'$'}(date +%s)
-            if [ -f "${'$'}LOCK" ]; then
-              AGE=${'$'}((NOW - ${'$'}(cat "${'$'}LOCK" 2>/dev/null || echo 0)))
-              if [ "${'$'}AGE" -lt 150 ]; then echo '[CTH] KeX চালু ইতিমধ্যে চলছে — অপেক্ষা করো, আবার চাপ দিও না'; exit 0; fi
-            fi
-            echo "${'$'}NOW" > "${'$'}LOCK"
-            trap 'rm -f "${'$'}LOCK"' EXIT
-            if ! command -v nethunter >/dev/null 2>&1; then
-              echo '[CTH] ❌ Kali ইনস্টল হয়নি (nethunter কমান্ড নেই)'
-              echo '[CTH] পরের ধাপ: CTH অ্যাপে নিচের 🚀 অটো সেটআপ একবার চালাও (Wi-Fi + ১২GB ফাঁকা)'
-              $ret; exit 0
-            fi
-            ROOTFS=""
-            for d in "${'$'}HOME"/kali-*; do [ -d "${'$'}d" ] && ROOTFS="${'$'}d" && break; done
-            if [ -z "${'$'}ROOTFS" ]; then
-              echo '[CTH] ❌ Kali launcher আছে কিন্তু rootfs ফোল্ডার নেই — ইনস্টল অর্ধেক হয়েছে'
-              echo '[CTH] পরের ধাপ: CTH অ্যাপে 🚀 অটো সেটআপ আবার চালাও, শেষ পর্যন্ত অপেক্ষা করো'
-              $ret; exit 0
-            fi
-            echo "[CTH] ✅ Kali পাওয়া গেছে: ${'$'}ROOTFS"
-            if (echo > /dev/tcp/127.0.0.1/5901) 2>/dev/null; then
-              echo '[CTH] 🟢 KEX_READY (আগেই চলছে)'; $ret; exit 0
-            fi
-            if [ ! -f "${'$'}ROOTFS/home/kali/.vnc/passwd" ] && [ ! -f "${'$'}ROOTFS/root/.vnc/passwd" ]; then
-              ${if (pass.isNotEmpty()) """
+            val passwdBlock = if (pass.isNotEmpty()) sh("""
               echo '[CTH] 🔑 KeX পাসওয়ার্ড ছিল না — অ্যাপে দেওয়া পাসওয়ার্ড সেট করছি…'
-              printf '%s\n%s\nn\n' '$pass' '$pass' | timeout 90 nethunter kex passwd
-              echo '[CTH] 🔑 পাসওয়ার্ড সেট শেষ'
-              """ else """
+              printf '%s\n%s\nn\n' '__PASS__' '__PASS__' | timeout 90 nethunter kex passwd
+              if [ ! -f "§ROOTFS/home/kali/.vnc/passwd" ] && [ ! -f "§ROOTFS/root/.vnc/passwd" ]; then
+                echo '[CTH] ❌ পাসওয়ার্ড সেট হয়নি — উপরের এরর দেখো'
+                echo '[CTH] পরের ধাপ: CTH অ্যাপে 🛠️ Kali মেরামত চাপো, অথবা এই স্ক্রিনের স্ক্রিনশট পাঠাও'
+                __RET__; exit 0
+              fi
+              echo '[CTH] 🔑 পাসওয়ার্ড সেট হয়েছে'
+              """.trimIndent()).replace("__PASS__", pass)
+            else """
               echo '[CTH] ❌ KeX পাসওয়ার্ড সেট করা নেই — তাই ডেস্কটপ চালু আটকে যাচ্ছিল'
               echo '[CTH] পরের ধাপ: CTH অ্যাপে পাসওয়ার্ড লিখে 🖥️ ডেস্কটপে ঢোকো চাপো (নিজে সেট হবে),'
               echo '[CTH] অথবা এখানে চালাও: nethunter kex passwd'
-              $ret; exit 0
-              """}
+              __RET__; exit 0
+              """.trimIndent()
+            return shellPrelude() + sh("""
+            # CTH-SCRIPT kex-start
+            echo '=== CTH Kali auto-connect ==='
+            LOCK="§HOME/.cth-kex-lock"
+            NOW=§(date +%s)
+            if [ -f "§LOCK" ]; then
+              AGE=§((NOW - §(cat "§LOCK" 2>/dev/null || echo 0)))
+              if [ "§AGE" -lt 150 ]; then echo '[CTH] KeX চালু ইতিমধ্যে চলছে — অপেক্ষা করো, আবার চাপ দিও না'; exit 0; fi
+            fi
+            echo "§NOW" > "§LOCK"
+            trap 'rm -f "§LOCK"' EXIT
+            if ! command -v nethunter >/dev/null 2>&1; then
+              echo '[CTH] ❌ Kali ইনস্টল হয়নি (nethunter কমান্ড নেই)'
+              echo '[CTH] পরের ধাপ: CTH অ্যাপে 🛠️ Kali মেরামত / 🚀 অটো সেটআপ চালাও (Wi-Fi + ১২GB ফাঁকা)'
+              __RET__; exit 0
+            fi
+            ROOTFS=§(cth_find_rootfs)
+            if [ -z "§ROOTFS" ]; then
+              echo '[CTH] ❌ Kali launcher আছে কিন্তু rootfs ফোল্ডার নেই — ইনস্টল অর্ধেক হয়েছে'
+              echo '[CTH] পরের ধাপ: CTH অ্যাপে 🛠️ Kali মেরামত চাপো (resume ডাউনলোড + extract হবে)'
+              __RET__; exit 0
+            fi
+            if ! cth_rootfs_ok "§ROOTFS"; then
+              echo '[CTH] ❌ Kali rootfs অসম্পূর্ণ — extract অর্ধেক হয়েছে'
+              echo "[CTH] নেই:§(cth_rootfs_missing "§ROOTFS")"
+              echo '[CTH] এই কারণেই proot error: /usr/bin/env not found — PATH=(null) আসল কারণ নয়, env ফাইলটাই নেই'
+              echo '[CTH] পরের ধাপ: CTH অ্যাপে 🛠️ Kali মেরামত বাটন চাপো'
+              echo '[CTH] archive থাকলে আবার ডাউনলোড ছাড়াই re-extract হবে; না থাকলে resume ডাউনলোড হবে। ভাঙা rootfs মুছলেও archive থাকবে'
+              __RET__; exit 0
+            fi
+            echo "[CTH] ✅ Kali rootfs ঠিক আছে: §ROOTFS"
+            if [ ! -x "§ROOTFS/usr/bin/kex" ]; then
+              echo '[CTH] ❌ KeX launcher (usr/bin/kex) নেই — ইনস্টল শেষ হয়নি'
+              echo '[CTH] পরের ধাপ: CTH অ্যাপে 🛠️ Kali মেরামত চাপো'
+              __RET__; exit 0
+            fi
+            if (echo > /dev/tcp/127.0.0.1/5901) 2>/dev/null; then
+              echo '[CTH] 🟢 KEX_READY (আগেই চলছে)'; __RET__; exit 0
+            fi
+            if [ ! -f "§ROOTFS/home/kali/.vnc/passwd" ] && [ ! -f "§ROOTFS/root/.vnc/passwd" ]; then
+            __PASSWD_BLOCK__
             fi
             echo '[CTH] ⏳ পুরনো KeX বন্ধ করে নতুন চালু করছি…'
             timeout 25 nethunter kex stop </dev/null >/dev/null 2>&1 || true
-            : > "${'$'}HOME/kex.log"
-            nohup nethunter kex > "${'$'}HOME/kex.log" 2>&1 </dev/null &
+            : > "§HOME/kex.log"
+            nohup nethunter kex > "§HOME/kex.log" 2>&1 </dev/null &
             READY=0
-            for i in ${'$'}(seq 1 45); do
+            for i in §(seq 1 45); do
               if (echo > /dev/tcp/127.0.0.1/5901) 2>/dev/null; then READY=1; break; fi
-              [ ${'$'}((i % 5)) -eq 0 ] && echo "[CTH] ⏳ অপেক্ষা… ${'$'}((i*2)) সেকেন্ড"
+              [ §((i % 5)) -eq 0 ] && echo "[CTH] ⏳ অপেক্ষা… §((i*2)) সেকেন্ড"
               sleep 2
             done
-            if [ "${'$'}READY" = 1 ]; then
+            if [ "§READY" = 1 ]; then
               echo '[CTH] 🟢 KEX_READY — CTH অ্যাপে পাসওয়ার্ড দিয়ে ডেস্কটপে ঢোকো'
-              $ret
+              __RET__
             else
               echo '[CTH] ❌ KeX চালু হয়নি। আসল কারণ (kex.log শেষ লাইন):'
-              tail -20 "${'$'}HOME/kex.log" 2>/dev/null
-              echo '[CTH] পরের ধাপ: ১) nethunter kex passwd দিয়ে পাসওয়ার্ড আবার সেট করো'
-              echo '[CTH] ২) তবু না হলে CTH অ্যাপে 🚀 অটো সেটআপ আবার চালাও  ৩) এই স্ক্রিনের স্ক্রিনশট পাঠাও'
+              tail -20 "§HOME/kex.log" 2>/dev/null
+              echo '[CTH] পরের ধাপ: ১) CTH অ্যাপে 🛠️ Kali মেরামত চাপো  ২) nethunter kex passwd দিয়ে পাসওয়ার্ড আবার সেট করো  ৩) এই স্ক্রিনের স্ক্রিনশট পাঠাও'
             fi
-            """.trimIndent()
+            """.trimIndent())
+                .replace("__PASSWD_BLOCK__", passwdBlock)
+                .replace("__RET__", ret)
         }
 
         /** Background: start KeX without leaving this app. Password (if typed) sets KeX passwd when missing. */
@@ -378,50 +457,202 @@ class MainActivity : AppCompatActivity() {
         }
 
         /**
-         * Full auto install in Termux: uses the rootfs this app already downloaded
-         * (so the official installer does not download it again), answers its
-         * prompts (Full edition, keep existing files), sets the KeX password the
-         * user typed in the app, starts KeX and waits for port 5901.
+         * Repair-aware install (v1.5.0). The old auto-install answered the
+         * official installer's "Existing rootfs directory found. Delete?"
+         * with "n" (keep) every time, so re-running setup kept the broken
+         * half-extracted rootfs forever and extraction never re-ran; a
+         * partial archive was also "kept" without resume. Now:
+         *  - complete rootfs (env+bash+kali+kex) -> skip reinstall, just KeX
+         *  - archive candidates (Termux home + Download/CTH-Kali, both the
+         *    current and legacy file names) are xz-tested; a good archive is
+         *    reused with NO re-download, a partial one is resumed with
+         *    wget -c, a corrupt one is replaced once
+         *  - the broken rootfs is deleted ONLY after the archive verifies,
+         *    so a failed download never destroys the only copy
+         *  - installer prompts are answered by state (edition, then keep
+         *    image / keep archive); if its extraction still ends incomplete
+         *    (it hides tar errors), we re-extract directly with errors
+         *    visible and re-run the installer to recreate launcher/KeX
+         *  - final integrity verify before passwd/KeX; honest failure with
+         *    the missing files + free space instead of a proot error
+         */
+        private fun installScript(password: String): String {
+            return shellPrelude() + sh("""
+            # CTH-SCRIPT install-repair
+            echo '=== CTH Kali মেরামত / ইনস্টল (resume সহ) ==='
+            LOCKDIR="§HOME/.cth-install.lockdir"
+            if [ -d "§LOCKDIR" ]; then
+              AGE=§(( §(date +%s) - §(cat "§LOCKDIR/ts" 2>/dev/null || echo 0) ))
+              if [ "§AGE" -lt 7200 ]; then echo '[CTH] ইনস্টল/মেরামত ইতিমধ্যে চলছে — Termux বন্ধ কোরো না, অপেক্ষা করো'; exit 0; fi
+              rm -rf "§LOCKDIR"
+            fi
+            mkdir "§LOCKDIR" 2>/dev/null || { echo '[CTH] ইনস্টল/মেরামত ইতিমধ্যে চলছে — অপেক্ষা করো'; exit 0; }
+            date +%s > "§LOCKDIR/ts"
+            trap 'rm -rf "§LOCKDIR"' EXIT
+            termux-setup-storage >/dev/null 2>&1 || true
+            echo '[CTH] প্যাকেজ যাচাই (wget proot tar xz)…'
+            pkg update -y
+            pkg install -y wget proot tar axel xz-utils
+            ABI=§(getprop ro.product.cpu.abi 2>/dev/null)
+            case "§ABI" in
+              arm64*) ARCH=arm64; EDITION=full ;;
+              arm*) ARCH=armhf; EDITION=minimal ;;
+              *) ARCH=arm64; EDITION=full ;;
+            esac
+            NAME="kali-nethunter-rootfs-§EDITION-§ARCH.tar.xz"
+            ALT="kalifs-§ARCH-§EDITION.tar.xz"
+            URL="https://kali.download/nethunter-images/current/rootfs/§NAME"
+            ROOTFS="§HOME/kali-§ARCH"
+            echo "[CTH] ডিভাইস: §ABI → §NAME"
+            df -h "§HOME" 2>/dev/null | tail -1 | sed 's/^/[CTH] জায়গা: /'
+            AVAIL_KB=§(df -Pk "§HOME" 2>/dev/null | awk 'NR==2{print §4}')
+            if [ -n "§AVAIL_KB" ] && [ "§AVAIL_KB" -lt 6291456 ]; then
+              echo '[CTH] ⚠️ ফাঁকা জায়গা ৬GB-এর কম — extract অর্ধেক হতে পারে। জায়গা খালি করে আবার মেরামত চাপো'
+            fi
+            if cth_rootfs_ok "§ROOTFS" && [ -x "§ROOTFS/usr/bin/kex" ]; then
+              echo '[CTH] ✅ rootfs সম্পূর্ণ আছে — reinstall লাগবে না, KeX চালু করছি'
+            else
+              if [ -d "§ROOTFS" ]; then
+                echo "[CTH] ⚠️ rootfs অসম্পূর্ণ (নেই:§(cth_rootfs_missing "§ROOTFS")) — archive যাচাইয়ের পর ভাঙাটা মুছে re-extract হবে"
+              fi
+              cth_archive_ok() {
+                [ -f "§1" ] || return 1
+                [ "§(stat -c%s "§1" 2>/dev/null || echo 0)" -gt 10000000 ] || return 1
+                xz -t "§1" 2>/dev/null
+              }
+              ARCHIVE=""
+              for CAND in "§HOME/§NAME" "§HOME/§ALT" "§HOME/storage/downloads/CTH-Kali/§NAME" "/sdcard/Download/CTH-Kali/§NAME" "§HOME/storage/downloads/CTH-Kali/§ALT" "/sdcard/Download/CTH-Kali/§ALT"; do
+                [ -f "§CAND" ] || continue
+                echo "[CTH] archive পাওয়া গেছে: §CAND (§(du -h "§CAND" 2>/dev/null | cut -f1)) — xz যাচাই হচ্ছে (কিছুক্ষণ লাগতে পারে)…"
+                if cth_archive_ok "§CAND"; then
+                  if [ "§CAND" != "§HOME/§NAME" ]; then
+                    mv -f "§CAND" "§HOME/§NAME" 2>/dev/null || cp -f "§CAND" "§HOME/§NAME"
+                  fi
+                  if [ -f "§HOME/§NAME" ]; then
+                    ARCHIVE="§HOME/§NAME"
+                    echo '[CTH] ✅ archive ঠিক আছে — আবার ডাউনলোড লাগবে না'
+                    break
+                  fi
+                fi
+                echo '[CTH] ⚠️ এই archive অসম্পূর্ণ/নষ্ট'
+                if [ "§CAND" != "§HOME/§NAME" ] && [ ! -f "§HOME/§NAME" ]; then
+                  mv -f "§CAND" "§HOME/§NAME" 2>/dev/null || true
+                fi
+              done
+              if [ -z "§ARCHIVE" ]; then
+                echo '[CTH] ⬇️ rootfs ডাউনলোড/resume হচ্ছে — মাঝপথে বন্ধ হলে আবার মেরামত চাপলে যেখান থেকে থেমেছিল সেখান থেকে নামবে…'
+                wget -c --tries=20 --timeout=30 --waitretry=5 -O "§HOME/§NAME" "§URL"
+                echo '[CTH] xz যাচাই হচ্ছে…'
+                if ! cth_archive_ok "§HOME/§NAME"; then
+                  echo '[CTH] ⚠️ resume-এর পরও archive নষ্ট — নষ্ট ফাইল মুছে নতুন করে নামাচ্ছি…'
+                  rm -f "§HOME/§NAME"
+                  wget -c --tries=20 --timeout=30 --waitretry=5 -O "§HOME/§NAME" "§URL"
+                fi
+                if cth_archive_ok "§HOME/§NAME"; then
+                  ARCHIVE="§HOME/§NAME"
+                  echo '[CTH] ✅ archive ডাউনলোড + যাচাই শেষ'
+                else
+                  echo '[CTH] ❌ archive এখনো ঠিক হয়নি — Wi-Fi দেখে আবার 🛠️ মেরামত চাপো (resume হবে), এই স্ক্রিনের স্ক্রিনশট পাঠাও'
+                  exit 0
+                fi
+              fi
+              if [ -d "§ROOTFS" ] && ! cth_rootfs_ok "§ROOTFS"; then
+                echo '[CTH] 🗑️ ভাঙা rootfs মুছছি (archive অক্ষত থাকবে)…'
+                rm -rf "§ROOTFS"
+              fi
+              echo '[CTH] অফিসিয়াল ইনস্টলার নামাচ্ছি…'
+              wget -O "§HOME/install-nethunter-termux" https://offs.ec/2MceZWr && chmod +x "§HOME/install-nethunter-termux"
+              if grep -q 'kalifs-' "§HOME/install-nethunter-termux" 2>/dev/null && [ ! -f "§HOME/§ALT" ]; then
+                ln "§HOME/§NAME" "§HOME/§ALT" 2>/dev/null || true
+              fi
+              echo '[CTH] 📦 ইনস্টল/extract চলছে — ৫–২০ মিনিট লাগতে পারে, Termux বন্ধ কোরো না…'
+              { echo 1; echo n; echo n; echo n; echo n; } | "§HOME/install-nethunter-termux"
+              if ! cth_rootfs_ok "§ROOTFS" || [ ! -x "§ROOTFS/usr/bin/kex" ]; then
+                echo "[CTH] ⚠️ ইনস্টলারের extract অসম্পূর্ণ (নেই:§(cth_rootfs_missing "§ROOTFS")) — সরাসরি re-extract করছি…"
+                rm -rf "§ROOTFS"
+                proot --link2symlink tar -xJf "§HOME/§NAME"
+                echo '[CTH] extract শেষ — launcher/KeX তৈরি করতে ইনস্টলার আবার চালাচ্ছি (rootfs রাখা হবে)…'
+                { echo 1; echo n; echo n; echo n; echo n; } | "§HOME/install-nethunter-termux"
+              fi
+              if ! cth_rootfs_ok "§ROOTFS"; then
+                echo "[CTH] ❌ rootfs এখনো অসম্পূর্ণ (নেই:§(cth_rootfs_missing "§ROOTFS"))"
+                echo '[CTH] সম্ভাব্য কারণ: জায়গা শেষ / extract মাঝপথে বন্ধ। জায়গা খালি করে Wi-Fi+চার্জারে আবার 🛠️ মেরামত চাপো; স্ক্রিনশট পাঠাও'
+                df -h "§HOME" 2>/dev/null | tail -1
+                exit 0
+              fi
+              echo '[CTH] ✅ rootfs সম্পূর্ণ — usr/bin/env, bash, kali user সব আছে'
+            fi
+            printf '%s\n%s\nn\n' '__PASS__' '__PASS__' | timeout 90 nethunter kex passwd
+            if [ ! -f "§ROOTFS/home/kali/.vnc/passwd" ] && [ ! -f "§ROOTFS/root/.vnc/passwd" ]; then
+              echo '[CTH] ❌ KeX পাসওয়ার্ড সেট হয়নি — উপরের এরর দেখো, স্ক্রিনশট পাঠাও'
+              exit 0
+            fi
+            echo '[CTH] 🔑 KeX পাসওয়ার্ড সেট হয়েছে'
+            timeout 25 nethunter kex stop </dev/null >/dev/null 2>&1 || true
+            : > "§HOME/kex.log"
+            nohup nethunter kex > "§HOME/kex.log" 2>&1 </dev/null &
+            READY=0
+            for i in §(seq 1 60); do
+              if (echo > /dev/tcp/127.0.0.1/5901) 2>/dev/null; then READY=1; break; fi
+              [ §((i % 5)) -eq 0 ] && echo "[CTH] ⏳ KeX অপেক্ষা… §((i*2)) সেকেন্ড"
+              sleep 2
+            done
+            if [ "§READY" = 1 ]; then
+              echo '[CTH] 🟢 KEX_READY — CTH অ্যাপে ফিরে পাসওয়ার্ড দিয়ে ডেস্কটপে ঢোকো'
+            else
+              echo '[CTH] ❌ KeX চালু হয়নি। আসল কারণ (kex.log শেষ লাইন):'
+              tail -20 "§HOME/kex.log" 2>/dev/null
+              echo '[CTH] পরের ধাপ: আবার 🛠️ মেরামত চাপো, অথবা এই স্ক্রিনের স্ক্রিনশট পাঠাও'
+            fi
+            echo '=== CTH Kali মেরামত/ইনস্টল শেষ ==='
+            """.trimIndent()).replace("__PASS__", password)
+        }
+
+        /**
+         * Full auto install in Termux: uses the rootfs this app already
+         * downloaded (verified + reused, no second download), repairs a
+         * half-extracted rootfs, sets the KeX password typed in the app,
+         * starts KeX and waits for port 5901.
          */
         @JavascriptInterface fun runAutoInstall(password: String): String {
             if (!password.matches(Regex("[A-Za-z0-9]{6,8}")))
                 return "KeX পাসওয়ার্ড ৬–৮ অক্ষরের ইংরেজি/সংখ্যা দাও"
             if (!installed("com.termux")) return "আগে Termux (F-Droid) ইনস্টল করো"
-            val name = DownloadState.rootfsName()
-            val answers = "1\n" + "n\n".repeat(20)
-            val script = """
-                echo '=== CTH Kali Auto Install ==='
-                termux-setup-storage || true
-                mkdir -p ~/.termux
-                grep -q allow-external-apps ~/.termux/termux.properties 2>/dev/null || echo 'allow-external-apps=true' >> ~/.termux/termux.properties
-                pkg update -y
-                pkg install -y wget proot tar axel
-                SRC="${'$'}HOME/storage/downloads/CTH-Kali/$name"
-                [ -f "${'$'}SRC" ] || SRC="/sdcard/Download/CTH-Kali/$name"
-                if [ -f "${'$'}SRC" ]; then mv -f "${'$'}SRC" "${'$'}HOME/$name"; echo '[CTH] rootfs Termux-এ নেওয়া হয়েছে'; fi
-                wget -O install-nethunter-termux https://offs.ec/2MceZWr && chmod +x install-nethunter-termux
-                printf '$answers' | ./install-nethunter-termux
-                printf '%s\n%s\nn\n' '$password' '$password' | nethunter kex passwd
-                nethunter kex stop || true
-                nohup nethunter kex > "${'$'}HOME/kex.log" 2>&1 &
-                for i in ${'$'}(seq 1 90); do
-                  if (echo > /dev/tcp/127.0.0.1/5901) 2>/dev/null; then echo '[CTH] KEX_READY - CTH অ্যাপে ফিরে যাও, ডেস্কটপ নিজে খুলবে'; break; fi
-                  sleep 2
-                done
-                echo '=== CTH Kali Auto Install শেষ ==='
-            """.trimIndent()
-            return sendToTermux(script)
+            return sendToTermux(installScript(password))
+        }
+
+        /**
+         * One-tap repair for the proot '/usr/bin/env' not found state:
+         * opens Termux visibly and runs the repair-aware install (archive
+         * xz-verify -> resume download if needed -> delete broken rootfs ->
+         * re-extract -> verify -> KeX). Archive is kept for future repairs.
+         */
+        @JavascriptInterface fun repairKali(password: String): String {
+            if (!password.matches(Regex("[A-Za-z0-9]{6,8}")))
+                return "KeX পাসওয়ার্ড ৬–৮ অক্ষরের ইংরেজি/সংখ্যা দাও"
+            if (!installed("com.termux")) return "আগে Termux (F-Droid) ইনস্টল করো"
+            val i = packageManager.getLaunchIntentForPackage("com.termux")
+            if (i != null) startActivity(i)
+            Handler(Looper.getMainLooper()).postDelayed(
+                { sendToTermux(installScript(password), background = false) }, 1500)
+            return "🛠️ মেরামত শুরু — Termux-এ ধাপগুলো দেখা যাবে। archive থাকলে ডাউনলোড ছাড়াই re-extract, না থাকলে resume ডাউনলোড। Termux বন্ধ কোরো না"
         }
 
         /** Sends a fixed, allowlisted command to Termux via its official RUN_COMMAND intent. */
         @JavascriptInterface fun runTermux(key: String): String {
+            when (key) {
+                "kexStart" -> return sendToTermux(kexStartScript(false, ""))
+                "kexPasswd" -> return sendToTermux(
+                    shellPrelude() + rootfsGateScript() + "nethunter kex passwd\n")
+                "kali" -> return sendToTermux(
+                    shellPrelude() + rootfsGateScript() + "exec nethunter\n")
+                "kaliRoot" -> return sendToTermux(
+                    shellPrelude() + rootfsGateScript() + "exec nethunter -r\n")
+            }
             val script = when (key) {
-                "install" -> "pkg update -y && pkg install -y wget && wget -O install-nethunter-termux https://offs.ec/2MceZWr && chmod +x install-nethunter-termux && ./install-nethunter-termux"
-                "kexPasswd" -> "nethunter kex passwd"
-                "kexStart" -> "nethunter kex & sleep 2; echo 'KeX ready: bVNC 127.0.0.1:5901 user kali'"
-                "kexStop" -> "nethunter kex stop"
-                "kali" -> "nethunter"
-                "kaliRoot" -> "nethunter -r"
+                "install" -> shellPrelude() +
+                    "pkg update -y && pkg install -y wget && wget -O install-nethunter-termux https://offs.ec/2MceZWr && chmod +x install-nethunter-termux && ./install-nethunter-termux\n"
+                "kexStop" -> shellPrelude() + "timeout 25 nethunter kex stop </dev/null; echo 'KeX বন্ধ করা হয়েছে'\n"
                 else -> return "unknown command"
             }
             return sendToTermux(script)

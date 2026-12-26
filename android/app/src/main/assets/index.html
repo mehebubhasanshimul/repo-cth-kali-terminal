@@ -38,7 +38,7 @@ input.pass{width:100%;padding:13px;border-radius:12px;border:1px solid #1e7a3a;b
 #updCard .rocket{font-size:44px;animation:bob 1.4s ease-in-out infinite}
 footer{position:fixed;left:0;right:0;bottom:0;background:#020b18ee;padding:10px;text-align:center;font-size:11px;color:#8fd8ff;border-top:1px solid #14532d}
 </style></head><body>
-<h1>🐉 CTH KALI TERMINAL</h1><div class="sub">MEHEBUB HASAN SHIMUL · CYBER TEAM HELP · v1.4.0</div>
+<h1>🐉 CTH KALI TERMINAL</h1><div class="sub">MEHEBUB HASAN SHIMUL · CYBER TEAM HELP · v1.5.0</div>
 <div><span class="badge" id="bTermux">Termux: চেক হচ্ছে…</span><span class="badge" id="bBvnc">bVNC: চেক হচ্ছে…</span><span class="badge" id="bKeep">Keep-Alive: OFF</span></div>
 
 
@@ -56,11 +56,12 @@ footer{position:fixed;left:0;right:0;bottom:0;background:#020b18ee;padding:10px;
 <div id="connStatus" style="font-size:13.5px;color:#8fd8ff;min-height:22px">⏳ অটো-কানেক্ট হচ্ছে…</div>
 <input class="pass" id="loginPass" type="password" maxlength="8" placeholder="KeX পাসওয়ার্ড (৬–৮ অক্ষর)" autocomplete="off" onkeydown="if(event.key==='Enter')loginDesktop()">
 <button class="big" id="loginBtn" onclick="loginDesktop()">🖥️ ডেস্কটপে ঢোকো</button>
+<button class="red" onclick="repairKali()">🛠️ Kali মেরামত / পুনরায় ইনস্টল (proot env error হলে)</button>
 <div class="row"><button class="alt" onclick="autoConnect(true)">🔄 আবার অটো-কানেক্ট</button>
 <button class="alt" onclick="if(B&&B.openTermuxAndStart)log('$ '+B.openTermuxAndStart(document.getElementById('loginPass').value.trim()))">📱 Termux খুলে চালু করো</button></div>
 <div class="row"><button class="alt" onclick="runCmd('kexPasswd')">🔑 KeX পাসওয়ার্ড সেট (Termux)</button>
 <button class="alt" onclick="copy('c0')">📋 allow-external-apps কপি</button></div>
-<p style="font-size:12px;line-height:1.65;text-align:left;color:#8fd8ff">আটকালে: ১) উপরে পাসওয়ার্ড লিখে <b>ডেস্কটপে ঢোকো</b> — পাসওয়ার্ড না থাকলে নিজে সেট হবে। ২) Termux স্ক্রিনে <b>[CTH]</b> লাইনে কারণ দেখা যাবে। ৩) Kali অর্ধেক ইনস্টল হলে নিচের অটো সেটআপ আবার চালাও।</p>
+<p style="font-size:12px;line-height:1.65;text-align:left;color:#8fd8ff">আটকালে: ১) উপরে পাসওয়ার্ড লিখে <b>ডেস্কটপে ঢোকো</b> — পাসওয়ার্ড না থাকলে নিজে সেট হবে। ২) Termux-এ <b>proot error: /usr/bin/env not found</b> এলে rootfs অর্ধেক extract হয়েছে — পাসওয়ার্ড লিখে <b>🛠️ Kali মেরামত</b> চাপো: archive থাকলে ডাউনলোড ছাড়াই re-extract, না থাকলে resume ডাউনলোড; ভাঙা rootfs মুছলেও archive থাকবে। ৩) Termux স্ক্রিনে <b>[CTH]</b> লাইনে কারণ দেখা যাবে। মেরামতের সময় Wi-Fi + চার্জার লাগাও, অন্তত ১২ GB ফাঁকা রাখো, Termux বন্ধ কোরো না (extract ৫–২০ মিনিট)।</p>
 <p class="warn" style="font-size:12px;line-height:1.6">Kali এখনো ইনস্টল না হলে নিচের অটো সেটআপ একবার চালাতে হবে। পাসওয়ার্ড অ্যাপে সেভ হয় না। এটা Kali Linux ডেস্কটপ, Windows নয়।</p>
 </div>
 <div class="hero">
@@ -262,7 +263,7 @@ function startUpdate(){
 checkForUpdate();
 
 
-// ---- v1.4.0 auto-connect: app open -> Termux/KeX auto start -> login -> desktop ----
+// ---- v1.5.0 auto-connect: app open -> Termux/KeX auto start -> login -> desktop ----
 let connTimer=null, connTries=0, pendingPass="", termuxOpened=false;
 function setConn(n,msg){document.querySelectorAll('#connSteps div').forEach(d=>{const k=+d.dataset.c;d.className=k<n?"done":(k===n?"on":"")});
   if(msg)$('connStatus').textContent=msg}
@@ -293,7 +294,16 @@ function pollConn(){
     setConn(3,'📱 Termux সামনে খুলছি — KeX চালু হলে নিজে এই অ্যাপে ফিরবে');
     log('$ '+B.openTermuxAndStart(pendingPass||$('loginPass').value.trim()));}
   if(connTries>75){clearInterval(connTimer);
-    setConn(3,'⚠️ KeX চালু হয়নি — Termux স্ক্রিনে [CTH] লাইনে আসল কারণ লেখা আছে, স্ক্রিনশট দাও। সাধারণ কারণ: Kali ইনস্টল অর্ধেক (নিচে অটো সেটআপ আবার চালাও) বা KeX পাসওয়ার্ড নেই (পাসওয়ার্ড লিখে ডেস্কটপে ঢোকো চাপো)')}
+    setConn(3,'⚠️ KeX চালু হয়নি — Termux স্ক্রিনে [CTH] লাইনে আসল কারণ লেখা আছে। proot /usr/bin/env error হলে পাসওয়ার্ড লিখে 🛠️ Kali মেরামত চাপো (archive resume/re-extract হবে); KeX পাসওয়ার্ড না থাকলে পাসওয়ার্ড লিখে ডেস্কটপে ঢোকো চাপো')}
+}
+function repairKali(){
+  const pass=$('loginPass').value.trim()||$('kexPass').value.trim();
+  if(!/^[A-Za-z0-9]{6,8}$/.test(pass)){$('connStatus').textContent='⚠️ আগে KeX পাসওয়ার্ড ৬–৮ অক্ষরের ইংরেজি/সংখ্যা লেখো, তারপর মেরামত চাপো';$('loginPass').focus();return}
+  if(!(B&&(B.repairKali||B.runAutoInstall))){$('connStatus').textContent='(preview) আসল অ্যাপে মেরামত চলবে';return}
+  keep(true); pendingPass=pass;
+  setConn(3,'🛠️ মেরামত চলছে — Termux স্ক্রিনে ধাপ দেখো, বন্ধ কোরো না। শেষ হলে ডেস্কটপ নিজে খুলবে');
+  log('$ '+(B.repairKali?B.repairKali(pass):B.runAutoInstall(pass)));
+  waitForDesktop(pass);
 }
 function loginDesktop(){
   const pass=$('loginPass').value.trim()||$('kexPass').value.trim();

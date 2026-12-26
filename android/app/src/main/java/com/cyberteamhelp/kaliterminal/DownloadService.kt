@@ -36,7 +36,9 @@ object DownloadState {
 
     fun arch(): String =
         if (Build.SUPPORTED_ABIS.any { it.contains("arm64") }) "arm64" else "armhf"
-    fun rootfsName(): String = "kali-nethunter-rootfs-full-${arch()}.tar.xz"
+    fun rootfsName(): String =
+        if (arch() == "arm64") "kali-nethunter-rootfs-full-arm64.tar.xz"
+        else "kali-nethunter-rootfs-minimal-armhf.tar.xz"
 
     fun json(): String = JSONObject()
         .put("stage", stage).put("downloaded", downloaded).put("total", total)
@@ -129,7 +131,7 @@ class DownloadService : Service() {
             var existing = if (part.exists()) part.length() else 0L
             var conn = (URL("$base/$name").openConnection() as HttpURLConnection).apply {
                 connectTimeout = 30000; readTimeout = 60000
-                setRequestProperty("User-Agent", "CTHKaliTerminal/1.1")
+                setRequestProperty("User-Agent", "CTHKaliTerminal/1.5.0")
                 if (existing > 0) setRequestProperty("Range", "bytes=$existing-")
             }
             var code = conn.responseCode

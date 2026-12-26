@@ -1,6 +1,6 @@
 # CTH Kali Terminal
 
-এক অ্যাপে সব: **Terminal + অটো Kali ডাউনলোড/ইনস্টল + Built-in VNC ডেস্কটপ** (আলাদা bVNC লাগবে না)। **v1.2.0**
+এক অ্যাপে সব: **Terminal + অটো Kali ডাউনলোড/ইনস্টল + Built-in VNC ডেস্কটপ** (আলাদা bVNC লাগবে না)। **v1.5.0**
 
 Developer: **MEHEBUB HASAN SHIMUL · CYBER TEAM HELP**
 
@@ -26,7 +26,7 @@ Developer: **MEHEBUB HASAN SHIMUL · CYBER TEAM HELP**
 - Keep-Alive Android-কে অনুরোধ করে, গ্যারান্টি নয় — Battery + Autostart + Recent-apps lock সবচেয়ে জরুরি।
 - VNC client Raw/CopyRect ব্যবহার করে; লোকাল KeX-এর জন্য যথেষ্ট, দূরের সার্ভারে ধীর হতে পারে।
 - অটো ইনস্টল অফিসিয়াল ইনস্টলারের প্রম্পটে নিজে উত্তর দেয় (Full + ফাইল রাখো); ইনস্টলার বদলে গেলে Termux স্ক্রিনে নিজে উত্তর দিতে হতে পারে। KeX পাসওয়ার্ড অ্যাপে সেভ হয় না।
-- **Real phone-এ v1.2.0 এখনো NOT TESTED** — ডাউনলোড/extract/KeX অটো-কানেক্ট ফোনেই শেষ যাচাই হবে।
+- **Real phone-এ v1.5.0 এখনো NOT TESTED** — ডাউনলোড/extract/KeX অটো-কানেক্ট ফোনেই শেষ যাচাই হবে।
 - টুলস শুধু নিজের/অনুমোদিত সিস্টেমে পরীক্ষার জন্য।
 
 ## Build
@@ -42,3 +42,12 @@ GitHub Actions: `.github/workflows/build-apk.yml` (রিপোতে পেস�
 ## v1.4.0 — KeX আটকে থাকা ফিক্স (step 3 blank)
 কারণ: KeX/VNC পাসওয়ার্ড সেট না থাকলে `nethunter kex` ব্যাকগ্রাউন্ডে পাসওয়ার্ড চেয়ে অনন্ত অপেক্ষা করত — Termux-এ শুধু হেডার, অ্যাপ step 3-তে আটকে থাকত।
 ফিক্স: launcher + rootfs (`~/kali-*`) আলাদা করে যাচাই, `.vnc/passwd` না থাকলে অ্যাপে লেখা পাসওয়ার্ড দিয়ে নিজে সেট, stdin `/dev/null` (prompt-hang অসম্ভব), `kex stop`-এ timeout, single-flight lock (দুইবার চালু নয়), ব্যর্থ হলে `kex.log`-এর শেষ লাইন + পরের ধাপ Termux স্ক্রিনেই, পুরনো Play Store Termux (<0.118) হলে সতর্কবার্তা।
+
+## v1.5.0 — proot `/usr/bin/env` not found / অসম্পূর্ণ rootfs মেরামত
+স্ক্রিনশটের এরর: `proot error: '/usr/bin/env' not found (root = .../kali-arm64, cwd = /home/kali, $PATH=(null))`। কারণ rootfs ফোল্ডার ছিল কিন্তু extract অর্ধেক — ভিতরে `usr/bin/env`-ই নেই; `$PATH=(null)` আসল কারণ নয়। পুরনো অটো-সেটআপ আবার চালালে ইনস্টলারের “Existing rootfs delete?” প্রশ্নে “n” উত্তর যেত বলে ভাঙা rootfs-ই থেকে যেত, extract আর হতো না; অর্ধেক archive-ও resume ছাড়া “keep” হতো।
+ফিক্স:
+- প্রতিটা Termux স্ক্রিপ্টে আসল `PATH` export + rootfs integrity যাচাই (`usr/bin/env` + `usr/bin/bash` + kali user + `home/kali`) — অসম্পূর্ণ হলে nethunter চালানোর আগেই স্পষ্ট `[CTH]` কারণ + মেরামতের ধাপ, proot error নয়। পাসওয়ার্ড সেট সত্যিই হয়েছে কিনা `.vnc/passwd` ফাইল দিয়ে যাচাই (আগে ব্যর্থ হলেও “সেট শেষ” বলত)।
+- লগইন কার্ডে **🛠️ Kali মেরামত / পুনরায় ইনস্টল** বাটন: archive (Termux home / `Download/CTH-Kali`, নতুন+পুরনো নাম) `xz -t` যাচাই — ঠিক থাকলে ডাউনলোড ছাড়াই re-extract, অর্ধেক থাকলে `wget -c` resume, নষ্ট হলে একবার নতুন ডাউনলোড। ভাঙা rootfs মোছা হয় archive যাচাইয়ের **পরে**, archive থেকে যায় ভবিষ্যৎ মেরামতের জন্য।
+- ইনস্টলারের extract শেষেও অসম্পূর্ণ থাকলে সরাসরি `proot --link2symlink tar -xJf` re-extract (এরর দৃশ্যমান) + ইনস্টলার আবার চালিয়ে launcher/KeX তৈরি; শেষে integrity verify পাস না করলে passwd/KeX চালু হয় না, নেই-ফাইলের তালিকা + ফাঁকা জায়গা দেখায়।
+- সম্পূর্ণ rootfs থাকলে reinstall হয় না। ইনস্টল lock (দুইবার চলবে না), ফাঁকা জায়গা সতর্কবার্তা, manual Kali/KeX কমান্ডেও একই integrity gate।
+- ব্যবহার: পাসওয়ার্ড লিখে 🛠️ মেরামত → Termux-এ ধাপ দেখো, বন্ধ কোরো না (Wi-Fi + চার্জার, ১২ GB+ ফাঁকা, extract ৫–২০ মিনিট) → KeX তৈরি হলে ডেস্কটপ নিজে খুলবে।
