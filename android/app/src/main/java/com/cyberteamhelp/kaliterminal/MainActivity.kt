@@ -263,7 +263,14 @@ class MainActivity : AppCompatActivity() {
         }
         /** True when the KeX VNC server is listening on 127.0.0.1:5901. */
         @JavascriptInterface fun portOpen(): Boolean = try {
-            Socket().use { it.connect(InetSocketAddress("127.0.0.1", 5901), 900); true }
+            Socket().use { sk ->
+                sk.connect(InetSocketAddress("127.0.0.1", 5901), 900)
+                sk.soTimeout = 900
+                val buf = ByteArray(12); var got = 0
+                val inp = sk.getInputStream()
+                while (got < 12) { val r = inp.read(buf, got, 12 - got); if (r < 0) break; got += r }
+                got == 12 && String(buf).startsWith("RFB ")
+            }
         } catch (_: Exception) { false }
 
         /** Connection diagnosis shown in the app so a failure stage is visible. */
@@ -390,13 +397,32 @@ class MainActivity : AppCompatActivity() {
               echo '[CTH] অথবা এখানে চালাও: nethunter kex passwd'
               __RET__; exit 0
               """.trimIndent()
-            // v1.7.0 code-1 fix: when a password is supplied (local Kali36
-            // default or manual), ALWAYS re-sync it and fall through to the
-            // KeX stop/start below. The old gate returned KEX_READY when the
-            // port was already open, so a running server kept its OLD
-            // password and VNC auth failed with code 1 even though the
-            // passwd file/marker looked synced.
-            val localGate = if (pass.isNotEmpty()) "__PASSWD_BLOCK__"
+            // v1.8.0 disconnect-loop fix: v1.7.0 re-synced Kali36 and
+            // restarted KeX on EVERY connect. The JS poller saw the old
+            // server's port open, opened the VNC desktop, then this script
+            // stopped KeX underneath it -> disconnect -> password prompt,
+            // repeatedly. Now a running KeX is never restarted here: the
+            // VNC auth itself is the test, and only a real code-1 mismatch
+            // triggers VncActivity's sync + restart + auto-retry. A forced
+            // reset (resetLocalKexPassword) still syncs + restarts.
+            // When KeX is stopped: local mode syncs only if no passwd file
+            // exists (auth repair covers a stale one); a manually typed
+            // password is always synced before starting.
+            val localGate = if (forceLocalSync) "__PASSWD_BLOCK__"
+            else if (localMode) sh("""
+            if (echo > /dev/tcp/127.0.0.1/5901) 2>/dev/null; then
+              echo '[CTH] 🟢 KEX_READY (আগেই চলছে — রিস্টার্ট করা হবে না, সরাসরি ডেস্কটপ)'; __RET__; exit 0
+            fi
+            if [ ! -f "§ROOTFS/home/kali/.vnc/passwd" ] && [ ! -f "§ROOTFS/root/.vnc/passwd" ]; then
+            __PASSWD_BLOCK__
+            fi
+            """.trimIndent())
+            else if (pass.isNotEmpty()) sh("""
+            if (echo > /dev/tcp/127.0.0.1/5901) 2>/dev/null; then
+              echo '[CTH] 🟢 KEX_READY (আগেই চলছে — রিস্টার্ট করা হবে না)'; __RET__; exit 0
+            fi
+            __PASSWD_BLOCK__
+            """.trimIndent())
             else sh("""
             if (echo > /dev/tcp/127.0.0.1/5901) 2>/dev/null; then
               echo '[CTH] 🟢 KEX_READY (আগেই চলছে)'; __RET__; exit 0
@@ -442,6 +468,20 @@ class MainActivity : AppCompatActivity() {
               __RET__; exit 0
             fi
             __LOCAL_GATE__
+            # v1.8.0 black-screen fix: a stale X lock or a missing/non-executable
+            # xstartup leaves Xtigervnc running with only a mouse cursor on a
+            # black screen (no XFCE session). Port is closed here, so clearing
+            # the lock is safe; xstartup is only created when missing/empty.
+            rm -f "§ROOTFS/tmp/.X1-lock" "§ROOTFS/tmp/.X11-unix/X1" 2>/dev/null || true
+            for U in kali root; do
+              if [ "§U" = root ]; then D="§ROOTFS/root"; else D="§ROOTFS/home/kali"; fi
+              mkdir -p "§D/.vnc"
+              if [ ! -s "§D/.vnc/xstartup" ]; then
+                printf '%s\n' '#!/bin/sh' 'unset SESSION_MANAGER' 'unset DBUS_SESSION_BUS_ADDRESS' 'xset s off -dpms 2>/dev/null || true' 'exec dbus-launch --exit-with-session startxfce4' > "§D/.vnc/xstartup"
+                echo '[CTH] 🖥️ xstartup ছিল না — XFCE সেশন স্ক্রিপ্ট তৈরি হলো (কালো স্ক্রিন ফিক্স)'
+              fi
+              chmod +x "§D/.vnc/xstartup" 2>/dev/null || true
+            done
             echo '[CTH] ⏳ পুরনো KeX বন্ধ করে নতুন চালু করছি…'
             timeout 25 nethunter kex stop </dev/null >/dev/null 2>&1 || true
             : > "§HOME/kex.log"

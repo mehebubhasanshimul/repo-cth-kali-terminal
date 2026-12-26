@@ -24,7 +24,10 @@ import kotlin.concurrent.thread
 /**
  * Original minimal RFB (VNC) client written for CTH Kali Terminal.
  * Supports: RFB 3.8, security None + VNC Authentication (DES),
- * Raw + CopyRect encodings, 32bpp true-colour, pointer + key events.
+ * Hextile + CopyRect + Raw encodings, DesktopSize + Cursor pseudo-
+ * encodings, 32bpp true-colour, pointer + key events.
+ * v1.8.0: black-screen watchdog (full refresh + wake), auto-reconnect
+ * without password prompt, frame diagnostic in the status line.
  * Enough for a local Kali KeX (TigerVNC) desktop on 127.0.0.1:5901.
  */
 class VncActivity : Activity() {
@@ -37,6 +40,16 @@ class VncActivity : Activity() {
     private var socket: Socket? = null
     @Volatile private var localMode = false
     @Volatile private var authRepairAttempts = 0
+    @Volatile private var reconnectAttempts = 0
+    @Volatile private var generation = 0
+    @Volatile private var framesReceived = 0L
+    @Volatile private var lastFrameAt = 0L
+    @Volatile private var connectedAt = 0L
+    @Volatile private var dialogShowing = false
+    @Volatile private var cursorBitmap: Bitmap? = null
+    @Volatile private var cursorHotX = 0; @Volatile private var cursorHotY = 0
+    @Volatile private var pointerX = -1; @Volatile private var pointerY = -1
+    @Volatile private var serverName = "" 
     class AuthException(val code: Int) : IOException("পাসওয়ার্ড ভুল বা KeX বন্ধ (code $code)")
 
     inner class VncView(c: android.content.Context) : View(c) {
@@ -48,6 +61,12 @@ class VncActivity : Activity() {
             val dw = bmp.width * scale; val dh = bmp.height * scale
             val left = (width - dw) / 2; val top = (height - dh) / 2
             synchronized(bmp) { cv.drawBitmap(bmp, null, RectF(left, top, left + dw, top + dh), paint) }
+            val cur = cursorBitmap
+            if (cur != null && pointerX >= 0) {
+                val cx = left + (pointerX - cursorHotX) * scale
+                val cy = top + (pointerY - cursorHotY) * scale
+                cv.drawBitmap(cur, null, RectF(cx, cy, cx + cur.width * scale, cy + cur.height * scale), paint)
+            }
         }
         private fun mapX(x: Float): Int { val s = minOf(width.toFloat() / fbW, height.toFloat() / fbH); return ((x - (width - fbW * s) / 2) / s).toInt().coerceIn(0, fbW - 1) }
         private fun mapY(y: Float): Int { val s = minOf(width.toFloat() / fbW, height.toFloat() / fbH); return ((y - (height - fbH * s) / 2) / s).toInt().coerceIn(0, fbH - 1) }
@@ -57,7 +76,8 @@ class VncActivity : Activity() {
                 MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> 1
                 else -> 0
             }
-            sendPointer(mask, mapX(e.x), mapY(e.y))
+            pointerX = mapX(e.x); pointerY = mapY(e.y)
+            sendPointer(mask, pointerX, pointerY); invalidate()
             return true
         }
     }
@@ -89,6 +109,7 @@ class VncActivity : Activity() {
         bar.addView(btn("⊞ Kali") { sendKey(0xffeb) })                 // Super key -> XFCE menu
         bar.addView(btn("⌨ Terminal") { sendCombo(0xffe3, 0xffe9, 't'.code) }) // Ctrl+Alt+T
         bar.addView(btn("⚡ Auto") { connectLocal() })
+        bar.addView(btn("🔄 Refresh") { fullRefresh() })
         bar.addView(btn("⌨️ Type") { askType() })
         bar.addView(btn("⏎") { sendKey(0xff0d) })
         bar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
@@ -122,10 +143,10 @@ class VncActivity : Activity() {
      * password. Automatically reset/sync the Kali36 default in Termux,
      * restart KeX, wait for the port to cycle, then retry — no typing.
      */
-    private fun autoRepairAuthAndRetry() {
+    private fun autoRepairAuthAndRetry(reason: String = "পাসওয়ার্ড মিলেনি (code 1)") {
         authRepairAttempts++
         val attempt = authRepairAttempts
-        setStatus("🔄 পাসওয়ার্ড মিলেনি (code 1) — Kali36 নিজে সিঙ্ক/রিসেট করে আবার চেষ্টা করছি ($attempt/2)…")
+        setStatus("🔄 $reason — Kali36 সিঙ্ক + KeX রিস্টার্ট করে নিজে আবার চেষ্টা করছি ($attempt/2)…")
         thread {
             try {
                 val credential = LocalKexCredential.getOrCreate(this)
@@ -151,6 +172,16 @@ class VncActivity : Activity() {
                     mkdir -p "${d}ROOTFS/home/kali/.vnc"
                     printf '%s' '__SYNC__' > "${d}ROOTFS/home/kali/.vnc/.cth-local-sync"
                     chmod 600 "${d}ROOTFS/home/kali/.vnc/.cth-local-sync" 2>/dev/null || true
+                    rm -f "${d}ROOTFS/tmp/.X1-lock" "${d}ROOTFS/tmp/.X11-unix/X1" 2>/dev/null || true
+                    for U in kali root; do
+                      if [ "${d}U" = root ]; then D="${d}ROOTFS/root"; else D="${d}ROOTFS/home/kali"; fi
+                      mkdir -p "${d}D/.vnc"
+                      if [ ! -s "${d}D/.vnc/xstartup" ]; then
+                        printf '%s\n' '#!/bin/sh' 'unset SESSION_MANAGER' 'unset DBUS_SESSION_BUS_ADDRESS' 'xset s off -dpms 2>/dev/null || true' 'exec dbus-launch --exit-with-session startxfce4' > "${d}D/.vnc/xstartup"
+                        echo '[CTH] 🖥️ xstartup ছিল না — XFCE সেশন স্ক্রিপ্ট তৈরি হলো (কালো স্ক্রিন ফিক্স)'
+                      fi
+                      chmod +x "${d}D/.vnc/xstartup" 2>/dev/null || true
+                    done
                     : > "${d}HOME/kex.log"
                     nohup nethunter kex > "${d}HOME/kex.log" 2>&1 </dev/null &
                     for i in ${d}(seq 1 45); do
@@ -173,9 +204,9 @@ class VncActivity : Activity() {
                 startService(i)
                 Thread.sleep(4000)
                 var waited = 0
-                while (running && portOpen() && waited < 40) { Thread.sleep(1000); waited++ }
+                while (running && portOpen() && waited < 70) { Thread.sleep(1000); waited++ }
                 waited = 0
-                while (running && !portOpen() && waited < 120) {
+                while (running && !portOpen() && waited < 150) {
                     setStatus("⏳ KeX রিস্টার্ট হচ্ছে… Kali36 সিঙ্ক শেষ হলেই নিজে ঢুকবো ($waited সেকেন্ড)")
                     Thread.sleep(1000); waited++
                 }
@@ -188,12 +219,21 @@ class VncActivity : Activity() {
         }
     }
     private fun portOpen(): Boolean = try {
-        Socket().use { it.connect(InetSocketAddress("127.0.0.1", 5901), 900); true }
+        Socket().use { sk ->
+            sk.connect(InetSocketAddress("127.0.0.1", 5901), 900)
+            sk.soTimeout = 900
+            val buf = ByteArray(12); var got = 0
+            val inp = sk.getInputStream()
+            while (got < 12) { val r = inp.read(buf, got, 12 - got); if (r < 0) break; got += r }
+            got == 12 && String(buf).startsWith("RFB ")
+        }
     } catch (_: Exception) { false }
 
 
     /** Full desktop login window: password -> desktop. No small dialog. */
     private fun askPassword() {
+        if (dialogShowing) return
+        dialogShowing = true
         val input = EditText(this).apply {
             hint = "KeX পাসওয়ার্ড"; inputType = 0x81; textSize = 18f
             setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); gravity = android.view.Gravity.CENTER
@@ -227,7 +267,8 @@ class VncActivity : Activity() {
                 text = "■ বন্ধ করো"; setOnClickListener { disconnect(); finish() }
             })
         }
-        AlertDialog.Builder(this).setView(card).setCancelable(false).show()
+        AlertDialog.Builder(this).setView(card).setCancelable(false)
+            .setOnDismissListener { dialogShowing = false }.show()
     }
     private fun askType() {
         val input = EditText(this).apply { hint = "যা টাইপ করতে চাও লেখো" }
@@ -255,23 +296,128 @@ class VncActivity : Activity() {
             o.flush()
         } } catch (_: Exception) {} }
     }
-    private fun disconnect() { running = false; try { socket?.close() } catch (_: Exception) {} }
+    private fun disconnect() { running = false; generation++; try { socket?.close() } catch (_: Exception) {} }
+    /** Full non-incremental refresh + pointer wake (black-screen recovery). */
+    private fun fullRefresh() {
+        val o = out ?: run { if (localMode) connectLocal(); return }
+        thread { try {
+            requestUpdate(o, false)
+            if (fbW > 0) sendPointer(0, fbW / 2, fbH / 2)
+            setStatus("🔄 পুরো স্ক্রিন আবার চাওয়া হয়েছে — ফ্রেম: $framesReceived")
+        } catch (_: Exception) {} }
+    }
     override fun onDestroy() { disconnect(); super.onDestroy() }
 
+    private fun discardFully(inp: DataInputStream, n: Int) {
+        var left = n; val buf = ByteArray(minOf(8192, maxOf(1, n)))
+        while (left > 0) { val r = inp.read(buf, 0, minOf(buf.size, left)); if (r < 0) throw EOFException(); left -= r }
+    }
+    private fun readPixel(inp: DataInputStream): Int {
+        val b = ByteArray(4); inp.readFully(b)
+        return (0xFF shl 24) or ((b[2].toInt() and 0xFF) shl 16) or
+                ((b[1].toInt() and 0xFF) shl 8) or (b[0].toInt() and 0xFF)
+    }
+    private fun fillRect(bmp: Bitmap, x: Int, y: Int, w: Int, h: Int, color: Int) {
+        if (w <= 0 || h <= 0) return
+        synchronized(bmp) { Canvas(bmp).drawRect(x.toFloat(), y.toFloat(), (x + w).toFloat(), (y + h).toFloat(), Paint().apply { this.color = color }) }
+    }
+    /** Hextile (encoding 5): 16x16 tiles, far less data than Raw on a phone. */
+    private fun decodeHextile(inp: DataInputStream, x: Int, y: Int, w: Int, h: Int, bmp: Bitmap) {
+        var bg = Color.BLACK; var fg = Color.WHITE
+        var ty = 0
+        while (ty < h) {
+            val th = minOf(16, h - ty); var tx = 0
+            while (tx < w) {
+                val tw = minOf(16, w - tx)
+                val sub = inp.readUnsignedByte()
+                if (sub and 1 != 0) { // Raw tile
+                    val buf = ByteArray(tw * th * 4); inp.readFully(buf)
+                    val px = IntArray(tw * th)
+                    for (i in px.indices) { val j = i * 4
+                        px[i] = (0xFF shl 24) or ((buf[j + 2].toInt() and 0xFF) shl 16) or
+                                ((buf[j + 1].toInt() and 0xFF) shl 8) or (buf[j].toInt() and 0xFF) }
+                    synchronized(bmp) {
+                        val cx = x + tx; val cy = y + ty
+                        if (cx + tw <= bmp.width && cy + th <= bmp.height) bmp.setPixels(px, 0, tw, cx, cy, tw, th)
+                    }
+                } else {
+                    if (sub and 2 != 0) bg = readPixel(inp)
+                    fillRect(bmp, x + tx, y + ty, tw, th, bg)
+                    if (sub and 4 != 0) fg = readPixel(inp)
+                    if (sub and 8 != 0) {
+                        val n = inp.readUnsignedByte()
+                        repeat(n) {
+                            val col = if (sub and 16 != 0) readPixel(inp) else fg
+                            val xy = inp.readUnsignedByte(); val wh = inp.readUnsignedByte()
+                            fillRect(bmp, x + tx + (xy shr 4), y + ty + (xy and 15),
+                                (wh shr 4) + 1, (wh and 15) + 1, col)
+                        }
+                    }
+                }
+                tx += 16
+            }
+            ty += 16
+        }
+    }
+    private fun sampleMostlyBlack(bmp: Bitmap): Boolean {
+        return try {
+            synchronized(bmp) {
+                var dark = 0; var total = 0
+                for (fy in 1..4) for (fx in 1..4) {
+                    val px = bmp.getPixel(bmp.width * fx / 5, bmp.height * fy / 5)
+                    total++; if ((px and 0xFFFFFF) < 0x101010) dark++
+                }
+                total > 0 && dark >= total - 1
+            }
+        } catch (_: Exception) { false }
+    }
+    /** Watchdog: if frames stop or screen stays black, force full refresh + wake. */
+    private fun startWatchdog(gen: Int) {
+        thread {
+            var lastFull = 0L; var woke = false
+            while (running && gen == generation) {
+                Thread.sleep(2000)
+                if (!running || gen != generation) break
+                val o = out ?: continue
+                val now = System.currentTimeMillis()
+                val age = if (lastFrameAt == 0L) now - connectedAt else now - lastFrameAt
+                val bmp = bitmap
+                val black = bmp != null && framesReceived > 0 && now - connectedAt > 10000 && sampleMostlyBlack(bmp)
+                if ((age > 8000 || black) && now - lastFull > 8000) {
+                    lastFull = now
+                    try {
+                        requestUpdate(o, false)
+                        if (fbW > 0) sendPointer(0, fbW / 2, fbH / 2)
+                        if (!woke) { woke = true; sendKey(0xffe1) } // Shift_L: wake screensaver
+                    } catch (_: Exception) {}
+                    setStatus("🖥️ $serverName · ${fbW}×${fbH} · ফ্রেম $framesReceived · " +
+                        (if (black) "স্ক্রিন কালো — পুরো রিফ্রেশ পাঠানো হয়েছে, XFCE চালু হতে সময় লাগতে পারে"
+                         else "ফ্রেম আসছে না (${age / 1000}s) — পুরো রিফ্রেশ পাঠানো হয়েছে"))
+                } else if (framesReceived > 0) {
+                    setStatus("🟢 $serverName · ${fbW}×${fbH} · ফ্রেম $framesReceived · টাচে মাউস চলবে")
+                }
+            }
+        }
+    }
+
     private fun connect(password: String) {
-        disconnect(); running = true; setStatus("⏳ 127.0.0.1:5901-এ যুক্ত হচ্ছে…")
+        disconnect(); running = true
+        val gen = ++generation
+        framesReceived = 0; lastFrameAt = 0
+        setStatus("⏳ 127.0.0.1:5901-এ যুক্ত হচ্ছে…")
         thread {
             try {
-                val s = Socket("127.0.0.1", 5901); socket = s
-                s.tcpNoDelay = true
-                val inp = DataInputStream(BufferedInputStream(s.getInputStream()))
+                val s = Socket(); socket = s
+                s.connect(InetSocketAddress("127.0.0.1", 5901), 5000)
+                s.tcpNoDelay = true; s.keepAlive = true; s.soTimeout = 15000
+                val inp = DataInputStream(BufferedInputStream(s.getInputStream(), 65536))
                 val o = DataOutputStream(BufferedOutputStream(s.getOutputStream())); out = o
                 // ProtocolVersion
                 val ver = ByteArray(12); inp.readFully(ver)
                 o.write("RFB 003.008\n".toByteArray()); o.flush()
                 // Security types
                 val n = inp.readUnsignedByte()
-                if (n == 0) { val len = inp.readInt(); val msg = ByteArray(len); inp.readFully(msg); throw IOException(String(msg)) }
+                if (n == 0) { val len = inp.readInt(); val msg = ByteArray(len.coerceIn(0, 4096)); inp.readFully(msg); throw IOException(String(msg)) }
                 val types = ByteArray(n); inp.readFully(types)
                 val chosen = when { types.contains(2) -> 2; types.contains(1) -> 1; else -> throw IOException("সমর্থিত security নেই: ${types.toList()}") }
                 o.writeByte(chosen); o.flush()
@@ -284,71 +430,143 @@ class VncActivity : Activity() {
                 // ClientInit shared=1, ServerInit
                 o.writeByte(1); o.flush()
                 fbW = inp.readUnsignedShort(); fbH = inp.readUnsignedShort()
-                inp.skipBytes(16) // server pixel format
-                val nameLen = inp.readInt(); val name = ByteArray(nameLen); inp.readFully(name)
+                discardFully(inp, 16) // server pixel format
+                val nameLen = inp.readInt()
+                if (nameLen < 0 || nameLen > 4096) throw IOException("খারাপ desktop name length $nameLen")
+                val name = ByteArray(nameLen); inp.readFully(name)
+                serverName = String(name)
+                if (fbW <= 0 || fbH <= 0 || fbW > 8192 || fbH > 8192) throw IOException("খারাপ framebuffer ${fbW}×${fbH}")
                 // SetPixelFormat: 32bpp, depth 24, little-endian, true-colour, shifts R16 G8 B0
                 o.writeByte(0); o.write(ByteArray(3))
                 o.writeByte(32); o.writeByte(24); o.writeByte(0); o.writeByte(1)
                 o.writeShort(255); o.writeShort(255); o.writeShort(255)
                 o.writeByte(16); o.writeByte(8); o.writeByte(0); o.write(ByteArray(3))
-                // SetEncodings: Raw(0), CopyRect(1)
-                o.writeByte(2); o.writeByte(0); o.writeShort(2); o.writeInt(1); o.writeInt(0); o.flush()
+                // SetEncodings: Hextile(5), CopyRect(1), Raw(0),
+                // DesktopSize(-223), Cursor(-239)
+                o.writeByte(2); o.writeByte(0); o.writeShort(5)
+                o.writeInt(5); o.writeInt(1); o.writeInt(0); o.writeInt(-223); o.writeInt(-239); o.flush()
                 bitmap = Bitmap.createBitmap(fbW, fbH, Bitmap.Config.ARGB_8888)
-                authRepairAttempts = 0
-                setStatus("🟢 ${String(name)} · ${fbW}×${fbH} — টাচে মাউস চলবে")
+                s.soTimeout = 0
+                connectedAt = System.currentTimeMillis()
+                setStatus("🟢 $serverName · ${fbW}×${fbH} — প্রথম ফ্রেমের অপেক্ষা…")
+                startWatchdog(gen)
                 requestUpdate(o, false)
-                val pixels = IntArray(0)
-                while (running) {
+                while (running && gen == generation) {
                     val msgType = inp.readUnsignedByte()
                     when (msgType) {
                         0 -> { // FramebufferUpdate
                             inp.readUnsignedByte()
                             val rects = inp.readUnsignedShort()
+                            var resized = false
                             repeat(rects) {
                                 val x = inp.readUnsignedShort(); val y = inp.readUnsignedShort()
                                 val w = inp.readUnsignedShort(); val h = inp.readUnsignedShort()
                                 val enc = inp.readInt()
-                                val bmp = bitmap!!
                                 when (enc) {
                                     0 -> { // Raw: BGRA little-endian bytes
+                                        if (w > 8192 || h > 8192) throw IOException("খারাপ Raw rect ${w}×${h}")
                                         val buf = ByteArray(w * h * 4); inp.readFully(buf)
+                                        val bmp = bitmap!!
                                         val px = IntArray(w * h)
                                         for (i in px.indices) {
                                             val j = i * 4
                                             px[i] = (0xFF shl 24) or ((buf[j + 2].toInt() and 0xFF) shl 16) or
                                                     ((buf[j + 1].toInt() and 0xFF) shl 8) or (buf[j].toInt() and 0xFF)
                                         }
-                                        synchronized(bmp) { bmp.setPixels(px, 0, w, x, y, w, h) }
+                                        synchronized(bmp) {
+                                            if (x + w <= bmp.width && y + h <= bmp.height)
+                                                bmp.setPixels(px, 0, w, x, y, w, h)
+                                            else { // clip rows
+                                                val cw = minOf(w, bmp.width - x); val ch = minOf(h, bmp.height - y)
+                                                if (cw > 0 && ch > 0) for (row in 0 until ch)
+                                                    bmp.setPixels(px, row * w, w, x, y + row, cw, 1)
+                                            }
+                                        }
                                     }
                                     1 -> { // CopyRect
                                         val sx = inp.readUnsignedShort(); val sy = inp.readUnsignedShort()
+                                        val bmp = bitmap!!
                                         synchronized(bmp) {
-                                            val region = Bitmap.createBitmap(bmp, sx, sy, w, h)
-                                            Canvas(bmp).drawBitmap(region, x.toFloat(), y.toFloat(), null); region.recycle()
+                                            val cw = minOf(w, bmp.width - x, bmp.width - sx)
+                                            val ch = minOf(h, bmp.height - y, bmp.height - sy)
+                                            if (cw > 0 && ch > 0 && sx >= 0 && sy >= 0) {
+                                                val region = Bitmap.createBitmap(bmp, sx, sy, cw, ch)
+                                                Canvas(bmp).drawBitmap(region, x.toFloat(), y.toFloat(), null); region.recycle()
+                                            }
                                         }
+                                    }
+                                    5 -> decodeHextile(inp, x, y, w, h, bitmap!!)
+                                    -223 -> { // DesktopSize: w,h are the new size
+                                        if (w in 16..8192 && h in 16..8192) {
+                                            fbW = w; fbH = h
+                                            bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                                            resized = true
+                                        }
+                                    }
+                                    -239 -> { // Cursor: x,y = hotspot, w,h = shape
+                                        if (w in 1..256 && h in 1..256) {
+                                            val buf = ByteArray(w * h * 4); inp.readFully(buf)
+                                            val maskRow = (w + 7) / 8
+                                            val mask = ByteArray(maskRow * h); inp.readFully(mask)
+                                            val px = IntArray(w * h)
+                                            for (i in px.indices) {
+                                                val cx = i % w; val cy = i / w
+                                                val bit = (mask[cy * maskRow + cx / 8].toInt() shr (7 - cx % 8)) and 1
+                                                val j = i * 4
+                                                px[i] = if (bit == 1)
+                                                    (0xFF shl 24) or ((buf[j + 2].toInt() and 0xFF) shl 16) or
+                                                    ((buf[j + 1].toInt() and 0xFF) shl 8) or (buf[j].toInt() and 0xFF)
+                                                else 0
+                                            }
+                                            val cur = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                                            cur.setPixels(px, 0, w, 0, 0, w, h)
+                                            cursorBitmap = cur; cursorHotX = x; cursorHotY = y
+                                        } else if (w == 0 || h == 0) cursorBitmap = null
                                     }
                                     else -> throw IOException("অজানা encoding $enc")
                                 }
                             }
+                            framesReceived++; lastFrameAt = System.currentTimeMillis()
+                            if (framesReceived == 1L) { authRepairAttempts = 0 }
                             runOnUiThread { canvas.invalidate() }
-                            requestUpdate(o, true)
+                            requestUpdate(o, !resized)
                         }
-                        1 -> { inp.readUnsignedByte(); inp.readUnsignedShort(); val c = inp.readUnsignedShort(); inp.skipBytes(c * 6) } // SetColourMapEntries
+                        1 -> { inp.readUnsignedByte(); inp.readUnsignedShort(); val c = inp.readUnsignedShort(); discardFully(inp, c * 6) } // SetColourMapEntries
                         2 -> {} // Bell
-                        3 -> { inp.skipBytes(3); val len = inp.readInt(); inp.skipBytes(len) } // ServerCutText
+                        3 -> { discardFully(inp, 3); val len = inp.readInt(); if (len < 0 || len > 1048576) throw IOException("খারাপ cut text $len"); discardFully(inp, len) } // ServerCutText
                         else -> throw IOException("অজানা server message $msgType")
                     }
                 }
             } catch (e: Exception) {
-                if (!running) return@thread
-                if (e is AuthException && localMode && authRepairAttempts < 2) {
-                    autoRepairAuthAndRetry()
-                } else if (e is AuthException && localMode) {
-                    setStatus("🔴 Kali36 অটো সিঙ্কের পরও code ${e.code} — Termux স্ক্রিনে [CTH] লাইনের স্ক্রিনশট দাও, অথবা Kali মেরামত চালাও")
-                    runOnUiThread { askPassword() }
-                } else {
-                    setStatus("🔴 যুক্ত হয়নি: ${e.message} — পাসওয়ার্ড ভুল হলে আবার দাও, KeX বন্ধ থাকলে অ্যাপের অটো-কানেক্ট চালাও")
-                    runOnUiThread { askPassword() }
+                if (!running || gen != generation) return@thread
+                val stableMs = if (connectedAt == 0L) 0 else System.currentTimeMillis() - connectedAt
+                if (stableMs > 30000) reconnectAttempts = 0
+                when {
+                    e is AuthException && localMode && authRepairAttempts < 2 ->
+                        autoRepairAuthAndRetry()
+                    e is AuthException && localMode -> {
+                        setStatus("🔴 Kali36 অটো সিঙ্কের পরও code ${e.code} — Termux স্ক্রিনে [CTH] লাইনের স্ক্রিনশট দাও, অথবা Kali মেরামত চালাও")
+                        runOnUiThread { askPassword() }
+                    }
+                    // v1.8.0: a dropped connection in local mode reconnects by
+                    // itself — no password prompt, no typing. If KeX itself
+                    // died (port closed), restart it through the repair path.
+                    localMode && reconnectAttempts < 6 -> {
+                        reconnectAttempts++
+                        val attempt = reconnectAttempts
+                        setStatus("🔄 ডেস্কটপ ডিসকানেক্ট হয়েছে (${e.message}) — নিজে আবার যুক্ত হচ্ছি ($attempt/6), পাসওয়ার্ড লাগবে না…")
+                        thread {
+                            Thread.sleep(2000L * attempt)
+                            if (!running || gen != generation) return@thread
+                            if (portOpen()) connectLocal()
+                            else if (authRepairAttempts < 2) autoRepairAuthAndRetry("KeX বন্ধ হয়ে গেছে")
+                            else { setStatus("🔴 KeX চালু হচ্ছে না — Termux [CTH] লাইনের স্ক্রিনশট দাও"); runOnUiThread { askPassword() } }
+                        }
+                    }
+                    else -> {
+                        setStatus("🔴 যুক্ত হয়নি: ${e.message} — পাসওয়ার্ড ভুল হলে আবার দাও, KeX বন্ধ থাকলে অ্যাপের অটো-কানেক্ট চালাও")
+                        runOnUiThread { askPassword() }
+                    }
                 }
             }
         }

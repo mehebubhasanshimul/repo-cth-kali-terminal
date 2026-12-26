@@ -38,7 +38,7 @@ input.pass{width:100%;padding:13px;border-radius:12px;border:1px solid #1e7a3a;b
 #updCard .rocket{font-size:44px;animation:bob 1.4s ease-in-out infinite}
 footer{position:fixed;left:0;right:0;bottom:0;background:#020b18ee;padding:10px;text-align:center;font-size:11px;color:#8fd8ff;border-top:1px solid #14532d}
 </style></head><body>
-<h1>🐉 CTH KALI TERMINAL</h1><div class="sub">MEHEBUB HASAN SHIMUL · CYBER TEAM HELP · v1.7.0</div>
+<h1>🐉 CTH KALI TERMINAL</h1><div class="sub">MEHEBUB HASAN SHIMUL · CYBER TEAM HELP · v1.8.0</div>
 <div><span class="badge" id="bTermux">Termux: চেক হচ্ছে…</span><span class="badge" id="bBvnc">bVNC: চেক হচ্ছে…</span><span class="badge" id="bKeep">Keep-Alive: OFF</span></div>
 
 
@@ -46,7 +46,7 @@ footer{position:fixed;left:0;right:0;bottom:0;background:#020b18ee;padding:10px;
 <div class="hero" id="loginCard">
 <div style="font-size:52px">🐉</div>
 <b style="font-size:21px;color:#3dff7a">Kali ডেস্কটপ লগইন</b>
-<p style="font-size:13px;line-height:1.65;margin:8px 0">এক বাটনেই Termux + KeX চালু হয়ে ডেস্কটপ খুলবে। <b>পাসওয়ার্ড লিখতে হবে না</b> — ডিফল্ট পাসওয়ার্ড <b>Kali36</b> অ্যাপ নিজে KeX-এ সেট/সিঙ্ক করে KeX রিস্টার্ট করে দেয়।</p>
+<p style="font-size:13px;line-height:1.65;margin:8px 0">এক বাটনেই Termux + KeX চালু হয়ে ডেস্কটপ খুলবে। <b>পাসওয়ার্ড লিখতে হবে না</b> — ডিফল্ট পাসওয়ার্ড <b>Kali36</b> KeX চলমান থাকলে রিস্টার্ট ছাড়াই সরাসরি ডেস্কটপ খুলবে; পাসওয়ার্ড না মিললে অ্যাপ নিজে সিঙ্ক করে আবার ঢুকবে।</p>
 <div id="connSteps" class="steps">
 <div data-c="1">📱 ১. Termux আছে কিনা</div>
 <div data-c="2">🔑 ২. Termux কমান্ডের পারমিশন</div>
@@ -55,7 +55,7 @@ footer{position:fixed;left:0;right:0;bottom:0;background:#020b18ee;padding:10px;
 </div>
 <div id="connStatus" style="font-size:13.5px;color:#8fd8ff;min-height:22px">⏳ অটো-কানেক্ট হচ্ছে…</div>
 <button class="big" id="noPassBtn" onclick="autoConnectNoPassword()">⚡ পাসওয়ার্ড ছাড়া অটো কানেক্ট</button>
-<p style="font-size:12px;line-height:1.6;color:#8fd8ff;margin:6px 0">ডিফল্ট পাসওয়ার্ড Kali36 লিখতে হবে না — প্রতিবার নিজে সিঙ্ক হয়। code 1 (পাসওয়ার্ড মিলেনি) এলেও অ্যাপ নিজে সিঙ্ক/রিসেট করে আবার চেষ্টা করবে। KeX শুধু এই ফোনের ভিতরে (127.0.0.1) চলে।</p>
+<p style="font-size:12px;line-height:1.6;color:#8fd8ff;margin:6px 0">ডিফল্ট পাসওয়ার্ড Kali36 লিখতে হবে না। ডিসকানেক্ট হলে অ্যাপ নিজে আবার যুক্ত হবে, পাসওয়ার্ড চাইবে না। স্ক্রিন কালো হলে ডেস্কটপের 🔄 Refresh বাটন চাপো। KeX শুধু এই ফোনের ভিতরে (127.0.0.1) চলে।</p>
 <input class="pass" id="loginPass" type="password" maxlength="8" placeholder="ম্যানুয়াল KeX পাসওয়ার্ড (ঐচ্ছিক, ৬–৮ অক্ষর)" autocomplete="off" onkeydown="if(event.key==='Enter')loginDesktop()">
 <button class="alt" id="loginBtn" onclick="loginDesktop()">🖥️ পাসওয়ার্ড দিয়ে ঢোকো</button>
 <button class="alt" onclick="resetLocalPassword()">🔐 Kali36 আবার সিঙ্ক/রিসেট</button>
@@ -268,13 +268,13 @@ function startUpdate(){
 checkForUpdate();
 
 
-// ---- v1.7.0 auto-connect: one button, local encrypted KeX credential, no typing ----
-let connTimer=null, connTries=0, pendingPass="", pendingNoPassword=false, termuxOpened=false;
+// ---- v1.8.0 auto-connect: one button, local encrypted KeX credential, no typing ----
+let connTimer=null, connTries=0, pendingPass="", pendingNoPassword=false, termuxOpened=false, openStreak=0;
 function setConn(n,msg){document.querySelectorAll('#connSteps div').forEach(d=>{const k=+d.dataset.c;d.className=k<n?"done":(k===n?"on":"")});
   if(msg)$('connStatus').textContent=msg}
 function autoConnect(manual){
   if(!(B&&B.diag)){$('connStatus').textContent='(browser preview) আসল অ্যাপে অটো-কানেক্ট হবে';return}
-  keep(true); connTries=0; termuxOpened=false;
+  keep(true); connTries=0; termuxOpened=false; openStreak=0;
   let d; try{d=JSON.parse(B.diag())}catch(e){d={}}
   if(!d.termux){setConn(1,'❌ Termux নেই — F-Droid থেকে Termux ইনস্টল করো, তারপর আবার খোলো');return}
   setConn(2,'✅ Termux আছে'+(d.termuxVer?' (v'+d.termuxVer+')':''));
@@ -291,7 +291,10 @@ function autoConnect(manual){
 function pollConn(){
   connTries++;
   let open=false; try{open=B.portOpen()}catch(e){}
-  if(open){clearInterval(connTimer);setConn(4,'🟢 ডেস্কটপ তৈরি — পাসওয়ার্ড ছাড়া ঢুকছি');
+  // v1.8.0: require the port open on 2 polls in a row — opening VNC the
+  // instant the socket appears raced KeX restarts and the XFCE session.
+  openStreak=open?openStreak+1:0;
+  if(open&&openStreak>=2){clearInterval(connTimer);setConn(4,'🟢 ডেস্কটপ তৈরি — পাসওয়ার্ড ছাড়া ঢুকছি');
     if(pendingNoPassword){pendingNoPassword=false;log('$ '+B.openVncLocal())}
     else if(pendingPass){const p=pendingPass;pendingPass="";log('$ '+B.openVncAuto(p))}
     else setConn(4,'🟢 ডেস্কটপ তৈরি — ⚡ পাসওয়ার্ড ছাড়া অটো কানেক্ট চাপো');
