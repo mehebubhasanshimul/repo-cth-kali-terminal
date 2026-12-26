@@ -180,8 +180,8 @@ class MainActivity : AppCompatActivity() {
             return "unknown"
         }
         @JavascriptInterface fun appVersion(): String = try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "1.7.0"
-        } catch (_: Exception) { "1.7.0" }
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "1.9.0"
+        } catch (_: Exception) { "1.9.0" }
 
         /** Latest GitHub release; UI shows popup ONLY if newer than installed. */
         @JavascriptInterface fun checkUpdate(): String {
@@ -468,20 +468,12 @@ class MainActivity : AppCompatActivity() {
               __RET__; exit 0
             fi
             __LOCAL_GATE__
-            # v1.8.0 black-screen fix: a stale X lock or a missing/non-executable
-            # xstartup leaves Xtigervnc running with only a mouse cursor on a
-            # black screen (no XFCE session). Port is closed here, so clearing
-            # the lock is safe; xstartup is only created when missing/empty.
-            rm -f "§ROOTFS/tmp/.X1-lock" "§ROOTFS/tmp/.X11-unix/X1" 2>/dev/null || true
-            for U in kali root; do
-              if [ "§U" = root ]; then D="§ROOTFS/root"; else D="§ROOTFS/home/kali"; fi
-              mkdir -p "§D/.vnc"
-              if [ ! -s "§D/.vnc/xstartup" ]; then
-                printf '%s\n' '#!/bin/sh' 'unset SESSION_MANAGER' 'unset DBUS_SESSION_BUS_ADDRESS' 'xset s off -dpms 2>/dev/null || true' 'exec dbus-launch --exit-with-session startxfce4' > "§D/.vnc/xstartup"
-                echo '[CTH] 🖥️ xstartup ছিল না — XFCE সেশন স্ক্রিপ্ট তৈরি হলো (কালো স্ক্রিন ফিক্স)'
-              fi
-              chmod +x "§D/.vnc/xstartup" 2>/dev/null || true
-            done
+            # v1.9.0 black-screen fix: frames arrived but XFCE never drew
+            # (broken/dbus-less existing xstartup was kept forever). Force
+            # the known-good session script + 1280x720 geometry every start;
+            # port is closed here so lock cleanup is safe. See DesktopRepair.
+            __DESKTOP_FIX_DEF__
+            cth_desktop_fix
             echo '[CTH] ⏳ পুরনো KeX বন্ধ করে নতুন চালু করছি…'
             timeout 25 nethunter kex stop </dev/null >/dev/null 2>&1 || true
             : > "§HOME/kex.log"
@@ -501,6 +493,7 @@ class MainActivity : AppCompatActivity() {
               echo '[CTH] পরের ধাপ: ১) CTH অ্যাপে 🛠️ Kali মেরামত চাপো  ২) ⚡ পাসওয়ার্ড ছাড়া অটো কানেক্ট আবার চাপো  ৩) এই স্ক্রিনের স্ক্রিনশট পাঠাও'
             fi
             """.trimIndent())
+                .replace("__DESKTOP_FIX_DEF__", DesktopRepair.sessionFixBlock())
                 .replace("__LOCAL_GATE__", localGate)
                 .replace("__PASSWD_BLOCK__", passwdBlock)
                 .replace("__RET__", ret)
@@ -709,6 +702,8 @@ class MainActivity : AppCompatActivity() {
             fi
             __MARKER_WRITE__
             echo '[CTH] 🔑 KeX পাসওয়ার্ড সেট হয়েছে'
+            __DESKTOP_FIX_DEF__
+            cth_desktop_fix
             timeout 25 nethunter kex stop </dev/null >/dev/null 2>&1 || true
             : > "§HOME/kex.log"
             nohup nethunter kex > "§HOME/kex.log" 2>&1 </dev/null &
@@ -727,6 +722,7 @@ class MainActivity : AppCompatActivity() {
             fi
             echo '=== CTH Kali মেরামত/ইনস্টল শেষ ==='
             """.trimIndent())
+                .replace("__DESKTOP_FIX_DEF__", DesktopRepair.sessionFixBlock())
                 .replace("__PASS__", password)
                 .replace("__MARKER_WRITE__", if (localSyncId.matches(Regex("[a-f0-9]{32}"))) sh("""
               mkdir -p "§ROOTFS/home/kali/.vnc"
@@ -772,6 +768,22 @@ class MainActivity : AppCompatActivity() {
             Handler(Looper.getMainLooper()).postDelayed(
                 { sendToTermux(installScript(effectivePassword, effectiveSyncId), background = false) }, 1500)
             return "🛠️ মেরামত শুরু — Termux-এ ধাপগুলো দেখা যাবে। archive থাকলে ডাউনলোড ছাড়াই re-extract, না থাকলে resume ডাউনলোড। Termux বন্ধ কোরো না"
+        }
+
+        /**
+         * Black-screen repair button: visible Termux run that rewrites the
+         * XFCE xstartup (dbus session + log), sets 1280x720 geometry,
+         * clears stale locks/session cache, syncs Kali36, restarts KeX and
+         * prints the session/VNC log tails, then opens the desktop.
+         */
+        @JavascriptInterface fun repairDesktop(): String {
+            if (!installed("com.termux")) return "আগে Termux (F-Droid) ইনস্টল করো"
+            val credential = LocalKexCredential.getOrCreate(this@MainActivity)
+            val i = packageManager.getLaunchIntentForPackage("com.termux")
+            if (i != null) startActivity(i)
+            Handler(Looper.getMainLooper()).postDelayed(
+                { sendToTermux(DesktopRepair.script(credential.password, credential.syncId, true), background = false) }, 1500)
+            return "🖥️ ডেস্কটপ মেরামত শুরু — Termux-এ xstartup/dbus/geometry ঠিক হয়ে লগ দেখা যাবে, শেষে ডেস্কটপ নিজে খুলবে। Termux বন্ধ কোরো না"
         }
 
         /** Sends a fixed, allowlisted command to Termux via its official RUN_COMMAND intent. */

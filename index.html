@@ -38,7 +38,7 @@ input.pass{width:100%;padding:13px;border-radius:12px;border:1px solid #1e7a3a;b
 #updCard .rocket{font-size:44px;animation:bob 1.4s ease-in-out infinite}
 footer{position:fixed;left:0;right:0;bottom:0;background:#020b18ee;padding:10px;text-align:center;font-size:11px;color:#8fd8ff;border-top:1px solid #14532d}
 </style></head><body>
-<h1>🐉 CTH KALI TERMINAL</h1><div class="sub">MEHEBUB HASAN SHIMUL · CYBER TEAM HELP · v1.8.1</div>
+<h1>🐉 CTH KALI TERMINAL</h1><div class="sub">MEHEBUB HASAN SHIMUL · CYBER TEAM HELP · v1.9.0</div>
 <div><span class="badge" id="bTermux">Termux: চেক হচ্ছে…</span><span class="badge" id="bBvnc">bVNC: চেক হচ্ছে…</span><span class="badge" id="bKeep">Keep-Alive: OFF</span></div>
 
 
@@ -55,10 +55,11 @@ footer{position:fixed;left:0;right:0;bottom:0;background:#020b18ee;padding:10px;
 </div>
 <div id="connStatus" style="font-size:13.5px;color:#8fd8ff;min-height:22px">⏳ অটো-কানেক্ট হচ্ছে…</div>
 <button class="big" id="noPassBtn" onclick="autoConnectNoPassword()">⚡ পাসওয়ার্ড ছাড়া অটো কানেক্ট</button>
-<p style="font-size:12px;line-height:1.6;color:#8fd8ff;margin:6px 0">ডিফল্ট পাসওয়ার্ড Kali36 লিখতে হবে না। ডিসকানেক্ট হলে অ্যাপ নিজে আবার যুক্ত হবে, পাসওয়ার্ড চাইবে না। স্ক্রিন কালো হলে ডেস্কটপের 🔄 Refresh বাটন চাপো। KeX শুধু এই ফোনের ভিতরে (127.0.0.1) চলে।</p>
+<p style="font-size:12px;line-height:1.6;color:#8fd8ff;margin:6px 0">ডিফল্ট পাসওয়ার্ড Kali36 লিখতে হবে না। ডিসকানেক্ট হলে অ্যাপ নিজে আবার যুক্ত হবে, পাসওয়ার্ড চাইবে না। স্ক্রিন কালো হলে অ্যাপ নিজে একবার ডেস্কটপ মেরামত করবে (xstartup/dbus ঠিক করে 1280x720-তে KeX আবার চালু); তবু কালো থাকলে নিচের 🖥️ ডেস্কটপ মেরামত বাটন চাপো — Termux-এ সেশন লগে আসল কারণ দেখা যাবে। KeX শুধু এই ফোনের ভিতরে (127.0.0.1) চলে।</p>
 <input class="pass" id="loginPass" type="password" maxlength="8" placeholder="ম্যানুয়াল KeX পাসওয়ার্ড (ঐচ্ছিক, ৬–৮ অক্ষর)" autocomplete="off" onkeydown="if(event.key==='Enter')loginDesktop()">
 <button class="alt" id="loginBtn" onclick="loginDesktop()">🖥️ পাসওয়ার্ড দিয়ে ঢোকো</button>
 <button class="alt" onclick="resetLocalPassword()">🔐 Kali36 আবার সিঙ্ক/রিসেট</button>
+<button class="alt" onclick="repairDesktop()">🖥️ কালো স্ক্রিন / ডেস্কটপ মেরামত (XFCE না উঠলে)</button>
 <button class="red" onclick="repairKali()">🛠️ Kali মেরামত / পুনরায় ইনস্টল (proot env error হলে)</button>
 <div class="row"><button class="alt" onclick="autoConnect(true)">🔄 আবার অটো-কানেক্ট</button>
 <button class="alt" onclick="if(B&&B.openTermuxAndStart)log('$ '+B.openTermuxAndStart(document.getElementById('loginPass').value.trim()))">📱 Termux খুলে চালু করো</button></div>
@@ -306,6 +307,11 @@ function pollConn(){
   if(connTries>75){clearInterval(connTimer);
     setConn(3,'⚠️ KeX চালু হয়নি — Termux স্ক্রিনে [CTH] লাইনে আসল কারণ লেখা আছে। proot /usr/bin/env error হলে পাসওয়ার্ড লিখে 🛠️ Kali মেরামত চাপো (archive resume/re-extract হবে); KeX পাসওয়ার্ড না থাকলে ⚡ পাসওয়ার্ড ছাড়া অটো কানেক্ট চাপো')}
 }
+function repairDesktop(){
+  if(!(B&&B.repairDesktop)){$('connStatus').textContent='(preview) আসল অ্যাপে ডেস্কটপ মেরামত চলবে';return}
+  setConn(3,'🖥️ ডেস্কটপ মেরামত চলছে — Termux-এ xstartup/dbus/geometry ঠিক হয়ে সেশন লগ দেখা যাবে, শেষে ডেস্কটপ নিজে খুলবে। Termux বন্ধ কোরো না');
+  log('$ '+B.repairDesktop());
+}
 function repairKali(){
   const pass=$('loginPass').value.trim()||$('kexPass').value.trim();
   if(pass&&!/^[A-Za-z0-9]{6,8}$/.test(pass)){$('connStatus').textContent='⚠️ KeX পাসওয়ার্ড ৬–৮ অক্ষরের ইংরেজি/সংখ্যা দাও, অথবা ফাঁকা রেখে লোকাল অটো ব্যবহার করো';$('loginPass').focus();return}
@@ -339,7 +345,7 @@ function loginDesktop(){
   if(open){setConn(4,'🖥️ ডেস্কটপ খুলছে…');log('$ '+B.openVncAuto(pass))}
   else{pendingPass=pass;setConn(3,'⏳ পাসওয়ার্ড নেওয়া হয়েছে — KeX তৈরি হলেই নিজে ডেস্কটপ খুলবে');autoConnect(true)}
 }
-// v1.8.1: app open = auto desktop. KeX session is persistent and local
+// v1.9.0: app open = auto desktop. KeX session is persistent and local
 // (127.0.0.1), so this works offline; internet only for download/update.
 pendingNoPassword=true;
 setTimeout(()=>autoConnect(false),600);

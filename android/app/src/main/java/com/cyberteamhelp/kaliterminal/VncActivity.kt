@@ -41,6 +41,10 @@ class VncActivity : Activity() {
     @Volatile private var localMode = false
     @Volatile private var authRepairAttempts = 0
     @Volatile private var reconnectAttempts = 0
+    @Volatile private var desktopRepairAttempts = 0
+    @Volatile private var repairing = false
+    @Volatile private var healthySince = 0L
+    private var loginDialog: AlertDialog? = null
     @Volatile private var generation = 0
     @Volatile private var framesReceived = 0L
     @Volatile private var lastFrameAt = 0L
@@ -110,6 +114,7 @@ class VncActivity : Activity() {
         bar.addView(btn("⌨ Terminal") { sendCombo(0xffe3, 0xffe9, 't'.code) }) // Ctrl+Alt+T
         bar.addView(btn("⚡ Auto") { connectLocal() })
         bar.addView(btn("🔄 Refresh") { fullRefresh() })
+        bar.addView(btn("🛠️ Fix") { desktopRepairAndRetry("ম্যানুয়াল ডেস্কটপ মেরামত", force = true) })
         bar.addView(btn("⌨️ Type") { askType() })
         bar.addView(btn("⏎") { sendKey(0xff0d) })
         bar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
@@ -139,59 +144,36 @@ class VncActivity : Activity() {
     }
 
     /**
-     * Auth code 1 in local mode = running KeX server still holds an old
-     * password. Automatically reset/sync the Kali36 default in Termux,
-     * restart KeX, wait for the port to cycle, then retry — no typing.
+     * Desktop repair + retry (v1.9.0). Two triggers share one path:
+     *  - auth code 1: running KeX still holds an old password;
+     *  - black screen: frames arrive but XFCE never draws (broken
+     *    xstartup / dbus session), then the session dies and KeX drops.
+     * Runs DesktopRepair.script in Termux (xstartup+dbus+1280x720,
+     * Kali36 sync, KeX restart, log tails), waits for the port cycle,
+     * then reconnects. The repairing flag stops the dropped-connection
+     * handler from racing a second restart -- that race plus the old
+     * "first frame resets the counter" rule was the restart loop.
      */
-    private fun autoRepairAuthAndRetry(reason: String = "পাসওয়ার্ড মিলেনি (code 1)") {
-        authRepairAttempts++
-        val attempt = authRepairAttempts
-        setStatus("🔄 $reason — Kali36 সিঙ্ক + KeX রিস্টার্ট করে নিজে আবার চেষ্টা করছি ($attempt/2)…")
+    private fun autoRepairAuthAndRetry(reason: String = "পাসওয়ার্ড মিলেনি (code 1)") =
+        desktopRepairAndRetry(reason)
+
+    private fun desktopRepairAndRetry(reason: String, force: Boolean = false) {
+        if (repairing) return
+        if (!localMode && !force) { runOnUiThread { askPassword() }; return }
+        localMode = true
+        repairing = true
+        desktopRepairAttempts++
+        val attempt = desktopRepairAttempts
+        // Invalidate the old connection thread without stopping the
+        // activity: its catch handler must not start a competing retry.
+        generation++
+        try { socket?.close() } catch (_: Exception) {}
+        out = null; running = true
+        setStatus("🛠️ $reason — ডেস্কটপ মেরামত করছি (xstartup/dbus/1280x720, চেষ্টা $attempt)…")
         thread {
             try {
                 val credential = LocalKexCredential.getOrCreate(this)
-                val d = "$"
-                val script = """
-                    export HOME=/data/data/com.termux/files/home
-                    export PREFIX=/data/data/com.termux/files/usr
-                    export PATH=${d}PREFIX/bin:/usr/bin:/bin:${d}{PATH:-}
-                    cd ${d}HOME || exit 0
-                    rm -f "${d}HOME/.cth-kex-lock"
-                    ROOTFS=""
-                    for dir in "${d}HOME/kali-arm64" "${d}HOME/kali-armhf" "${d}HOME"/kali-*; do
-                      if [ -x "${d}dir/usr/bin/env" ] && [ -x "${d}dir/usr/bin/kex" ]; then ROOTFS="${d}dir"; break; fi
-                    done
-                    if [ -z "${d}ROOTFS" ]; then echo '[CTH] ❌ rootfs অসম্পূর্ণ — অ্যাপে Kali মেরামত চাপো'; exit 0; fi
-                    echo '[CTH] 🔄 code 1 ফিক্স: KeX বন্ধ করে Kali36 সিঙ্ক/রিসেট করছি…'
-                    timeout 25 nethunter kex stop </dev/null >/dev/null 2>&1 || true
-                    rm -f "${d}ROOTFS/home/kali/.vnc/passwd" "${d}ROOTFS/root/.vnc/passwd" "${d}ROOTFS/home/kali/.vnc/.cth-local-sync"
-                    printf '%s\n%s\nn\n' '__PASS__' '__PASS__' | timeout 90 nethunter kex passwd
-                    if [ ! -s "${d}ROOTFS/home/kali/.vnc/passwd" ] && [ ! -s "${d}ROOTFS/root/.vnc/passwd" ]; then
-                      echo '[CTH] ❌ Kali36 সিঙ্ক হয়নি — এই স্ক্রিনের স্ক্রিনশট পাঠাও'; exit 0
-                    fi
-                    mkdir -p "${d}ROOTFS/home/kali/.vnc"
-                    printf '%s' '__SYNC__' > "${d}ROOTFS/home/kali/.vnc/.cth-local-sync"
-                    chmod 600 "${d}ROOTFS/home/kali/.vnc/.cth-local-sync" 2>/dev/null || true
-                    rm -f "${d}ROOTFS/tmp/.X1-lock" "${d}ROOTFS/tmp/.X11-unix/X1" 2>/dev/null || true
-                    for U in kali root; do
-                      if [ "${d}U" = root ]; then D="${d}ROOTFS/root"; else D="${d}ROOTFS/home/kali"; fi
-                      mkdir -p "${d}D/.vnc"
-                      if [ ! -s "${d}D/.vnc/xstartup" ]; then
-                        printf '%s\n' '#!/bin/sh' 'unset SESSION_MANAGER' 'unset DBUS_SESSION_BUS_ADDRESS' 'xset s off -dpms 2>/dev/null || true' 'exec dbus-launch --exit-with-session startxfce4' > "${d}D/.vnc/xstartup"
-                        echo '[CTH] 🖥️ xstartup ছিল না — XFCE সেশন স্ক্রিপ্ট তৈরি হলো (কালো স্ক্রিন ফিক্স)'
-                      fi
-                      chmod +x "${d}D/.vnc/xstartup" 2>/dev/null || true
-                    done
-                    : > "${d}HOME/kex.log"
-                    nohup nethunter kex > "${d}HOME/kex.log" 2>&1 </dev/null &
-                    for i in ${d}(seq 1 45); do
-                      if (echo > /dev/tcp/127.0.0.1/5901) 2>/dev/null; then echo '[CTH] 🟢 KEX_READY — Kali36 সিঙ্কসহ ডেস্কটপ তৈরি'; exit 0; fi
-                      sleep 2
-                    done
-                    echo '[CTH] ❌ KeX চালু হয়নি — kex.log দেখো'; tail -20 "${d}HOME/kex.log" 2>/dev/null
-                """.trimIndent()
-                    .replace("__PASS__", credential.password)
-                    .replace("__SYNC__", credential.syncId)
+                val script = DesktopRepair.script(credential.password, credential.syncId, false)
                 val i = Intent().apply {
                     component = ComponentName("com.termux", "com.termux.app.RunCommandService")
                     action = "com.termux.RUN_COMMAND"
@@ -202,19 +184,30 @@ class VncActivity : Activity() {
                     putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", "0")
                 }
                 startService(i)
-                Thread.sleep(4000)
+                Thread.sleep(5000)
                 var waited = 0
-                while (running && portOpen() && waited < 70) { Thread.sleep(1000); waited++ }
-                waited = 0
-                while (running && !portOpen() && waited < 150) {
-                    setStatus("⏳ KeX রিস্টার্ট হচ্ছে… Kali36 সিঙ্ক শেষ হলেই নিজে ঢুকবো ($waited সেকেন্ড)")
+                while (running && portOpen() && waited < 45) {
+                    setStatus("⏳ ডেস্কটপ মেরামত: পুরনো KeX বন্ধ হচ্ছে… ($waited সেকেন্ড)")
                     Thread.sleep(1000); waited++
                 }
-                if (!running) return@thread
+                waited = 0
+                while (running && !portOpen() && waited < 240) {
+                    setStatus("⏳ ডেস্কটপ মেরামত চলছে… xstartup/dbus ঠিক হয়ে KeX চালু হলেই নিজে ঢুকবো ($waited সেকেন্ড)")
+                    Thread.sleep(1000); waited++
+                }
+                if (!running) { repairing = false; return@thread }
+                repairing = false
                 if (portOpen()) connectLocal()
-                else { setStatus("🔴 KeX চালু হয়নি — Termux স্ক্রিনে [CTH] লাইন দেখে স্ক্রিনশট দাও"); runOnUiThread { askPassword() } }
+                else {
+                    setStatus("🔴 KeX চালু হয়নি — Termux স্ক্রিনে [CTH] লগের স্ক্রিনশট দাও, অথবা হোমে 🖥️ ডেস্কটপ মেরামত চাপো")
+                    runOnUiThread { askPassword() }
+                }
             } catch (e: Exception) {
-                if (running) { setStatus("🔴 অটো সিঙ্ক ব্যর্থ: ${e.message} — Termux পারমিশন/allow-external-apps দেখো"); runOnUiThread { askPassword() } }
+                repairing = false
+                if (running) {
+                    setStatus("🔴 ডেস্কটপ মেরামত ব্যর্থ: ${e.message} — Termux পারমিশন/allow-external-apps দেখো")
+                    runOnUiThread { askPassword() }
+                }
             }
         }
     }
@@ -253,13 +246,17 @@ class VncActivity : Activity() {
             addView(input)
             addView(Button(this@VncActivity).apply {
                 text = "⚡ পাসওয়ার্ড ছাড়া অটো কানেক্ট"; textSize = 17f
-                setOnClickListener { connectLocal() }
+                setOnClickListener { loginDialog?.dismiss(); connectLocal() }
+            })
+            addView(Button(this@VncActivity).apply {
+                text = "🖥️ কালো স্ক্রিন / ডেস্কটপ মেরামত"; textSize = 17f
+                setOnClickListener { loginDialog?.dismiss(); desktopRepairAndRetry("কালো স্ক্রিন মেরামত", force = true) }
             })
             addView(Button(this@VncActivity).apply {
                 text = "🖥️ পাসওয়ার্ড দিয়ে ঢোকো"; textSize = 17f
                 setOnClickListener {
                     val pw = input.text.toString().trim()
-                    if (pw.length in 6..8) { localMode = false; connect(pw) }
+                    if (pw.length in 6..8) { loginDialog?.dismiss(); localMode = false; connect(pw) }
                     else setStatus("⚠️ KeX পাসওয়ার্ড ৬–৮ অক্ষর দাও")
                 }
             })
@@ -267,7 +264,7 @@ class VncActivity : Activity() {
                 text = "■ বন্ধ করো"; setOnClickListener { disconnect(); finish() }
             })
         }
-        AlertDialog.Builder(this).setView(card).setCancelable(false)
+        loginDialog = AlertDialog.Builder(this).setView(card).setCancelable(false)
             .setOnDismissListener { dialogShowing = false }.show()
     }
     private fun askType() {
@@ -381,7 +378,8 @@ class VncActivity : Activity() {
                 var dark = 0; var total = 0
                 for (fy in 1..4) for (fx in 1..4) {
                     val px = bmp.getPixel(bmp.width * fx / 5, bmp.height * fy / 5)
-                    total++; if ((px and 0xFFFFFF) < 0x101010) dark++
+                    val lum = ((px shr 16) and 0xFF) * 3 + ((px shr 8) and 0xFF) * 6 + (px and 0xFF)
+                    total++; if (lum < 160) dark++
                 }
                 total > 0 && dark >= total - 1
             }
@@ -399,6 +397,21 @@ class VncActivity : Activity() {
                 val age = if (lastFrameAt == 0L) now - connectedAt else now - lastFrameAt
                 val bmp = bitmap
                 val black = bmp != null && framesReceived > 0 && now - connectedAt > 10000 && sampleMostlyBlack(bmp)
+                if (bmp != null && framesReceived > 0 && !black) {
+                    if (healthySince == 0L) healthySince = now
+                    // Only a sustained healthy (non-black) desktop resets the
+                    // repair counters. Resetting on the first black frame was
+                    // the endless KeX restart loop in v1.8.1.
+                    if (now - healthySince > 45000) {
+                        authRepairAttempts = 0; reconnectAttempts = 0; desktopRepairAttempts = 0
+                    }
+                } else healthySince = 0L
+                if (black && localMode && !repairing && desktopRepairAttempts < 1 &&
+                    now - connectedAt > 20000) {
+                    setStatus("🖥️ ফ্রেম আসছে কিন্তু স্ক্রিন কালো — XFCE সেশন ওঠেনি। নিজে ডেস্কটপ মেরামত করছি…")
+                    desktopRepairAndRetry("কালো স্ক্রিন (XFCE সেশন ওঠেনি)")
+                    break
+                }
                 if ((age > 8000 || black) && now - lastFull > 8000) {
                     lastFull = now
                     try {
@@ -407,7 +420,7 @@ class VncActivity : Activity() {
                         if (!woke) { woke = true; sendKey(0xffe1) } // Shift_L: wake screensaver
                     } catch (_: Exception) {}
                     setStatus("🖥️ $serverName · ${fbW}×${fbH} · ফ্রেম $framesReceived · " +
-                        (if (black) "স্ক্রিন কালো — পুরো রিফ্রেশ পাঠানো হয়েছে, XFCE চালু হতে সময় লাগতে পারে"
+                        (if (black) "স্ক্রিন কালো — মেরামতের পরও কালো থাকলে 🛠️ Fix চাপো, Termux-এ সেশন লগ দেখা যাবে"
                          else "ফ্রেম আসছে না (${age / 1000}s) — পুরো রিফ্রেশ পাঠানো হয়েছে"))
                 } else if (framesReceived > 0) {
                     setStatus("🟢 $serverName · ${fbW}×${fbH} · ফ্রেম $framesReceived · টাচে মাউস চলবে")
@@ -419,7 +432,7 @@ class VncActivity : Activity() {
     private fun connect(password: String) {
         disconnect(); running = true
         val gen = ++generation
-        framesReceived = 0; lastFrameAt = 0
+        framesReceived = 0; lastFrameAt = 0; healthySince = 0
         setStatus("⏳ 127.0.0.1:5901-এ যুক্ত হচ্ছে…")
         thread {
             try {
@@ -543,7 +556,6 @@ class VncActivity : Activity() {
                                 }
                             }
                             framesReceived++; lastFrameAt = System.currentTimeMillis()
-                            if (framesReceived == 1L) { authRepairAttempts = 0 }
                             runOnUiThread { canvas.invalidate() }
                             requestUpdate(o, !resized)
                         }
@@ -554,9 +566,7 @@ class VncActivity : Activity() {
                     }
                 }
             } catch (e: Exception) {
-                if (!running || gen != generation) return@thread
-                val stableMs = if (connectedAt == 0L) 0 else System.currentTimeMillis() - connectedAt
-                if (stableMs > 30000) reconnectAttempts = 0
+                if (!running || gen != generation || repairing) return@thread
                 when {
                     e is AuthException && localMode && authRepairAttempts < 2 ->
                         autoRepairAuthAndRetry()
@@ -567,10 +577,10 @@ class VncActivity : Activity() {
                     // v1.8.0: a dropped connection in local mode reconnects by
                     // itself — no password prompt, no typing. If KeX itself
                     // died (port closed), restart it through the repair path.
-                    localMode && reconnectAttempts < 6 -> {
+                    localMode && reconnectAttempts < 3 -> {
                         reconnectAttempts++
                         val attempt = reconnectAttempts
-                        setStatus("🔄 ডেস্কটপ ডিসকানেক্ট হয়েছে (${e.message}) — নিজে আবার যুক্ত হচ্ছি ($attempt/6), পাসওয়ার্ড লাগবে না…")
+                        setStatus("🔄 ডেস্কটপ ডিসকানেক্ট হয়েছে (${e.message}) — নিজে আবার যুক্ত হচ্ছি ($attempt/3), পাসওয়ার্ড লাগবে না…")
                         thread {
                             Thread.sleep(2000L * attempt)
                             if (!running || gen != generation) return@thread
