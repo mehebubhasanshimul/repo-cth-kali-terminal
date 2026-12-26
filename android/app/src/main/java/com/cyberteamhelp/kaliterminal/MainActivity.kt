@@ -108,7 +108,7 @@ class MainActivity : AppCompatActivity() {
         web.addJavascriptInterface(Bridge(), "CTHNative")
         val frame = FrameLayout(this); frame.addView(web, FrameLayout.LayoutParams(-1, -1))
         val splash = TextView(this).apply {
-            text = "🐉\nCTH KALI TERMINAL\nv2.6.0 · ২৪৭ টুলস + সরাসরি ডেস্কটপ\nMEHEBUB HASAN SHIMUL · CYBER TEAM HELP"
+            text = "🐉\nCTH KALI TERMINAL\nv2.6.1 · ২৪৮ টুলস + সরাসরি ডেস্কটপ\nMEHEBUB HASAN SHIMUL · CYBER TEAM HELP"
             gravity = Gravity.CENTER; textSize = 24f; setTextColor(Color.WHITE); setBackgroundColor(Color.rgb(3, 20, 13))
         }
         frame.addView(splash, FrameLayout.LayoutParams(-1, -1)); setContentView(frame)

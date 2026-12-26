@@ -1,6 +1,6 @@
 # CTH Kali Terminal
 
-এক অ্যাপে সব: **Terminal + অটো Kali ডাউনলোড/ইনস্টল + Built-in VNC ডেস্কটপ** (আলাদা bVNC লাগবে না)। **v2.6.0**
+এক অ্যাপে সব: **Terminal + অটো Kali ডাউনলোড/ইনস্টল + Built-in VNC ডেস্কটপ** (আলাদা bVNC লাগবে না)। **v2.6.1**
 
 Developer: **MEHEBUB HASAN SHIMUL · CYBER TEAM HELP**
 
@@ -128,3 +128,7 @@ GitHub Actions: `.github/workflows/build-apk.yml` (রিপোতে পেস�
 - নিরাপত্তা: JS থেকে আসা প্রতিটা ফিল্ড native কোডে কঠোর প্যাটার্নে যাচাই হয়, শুধু নির্দিষ্ট কমান্ড টেমপ্লেট চলে — arbitrary shell নয়। Credential-আক্রমণ/ম্যালওয়্যার/deauth টুল রাখা হয়নি; পাসওয়ার্ড টুল শুধু নিজের হ্যাশ অডিটের জন্য লেবেল করা।
 - সৎ সীমা: ARM64 + rootless proot — Windows .exe/x86 চলবে না, monitor mode/WiFi injection/GPU নেই, কিছু apt প্যাকেজ ARM64-তে না থাকলে apt এরর স্ক্রিনেই দেখা যাবে, Go/Rust/C GitHub টুলে README অনুযায়ী বিল্ড লাগতে পারে, ভারী টুল (LibreOffice/Chromium/Ghidra/Wazuh) ধীর ও জায়গা বেশি লাগবে।
 - ডাইরেক্ট ডেস্কটপ, fullscreen, কালো স্ক্রিন মেরামত আগের মতোই আছে। **Real phone-এ v2.6.0 এখনো NOT TESTED** — ডেস্কটপ সত্যিই ওঠে কিনা আগের মতোই ফোনে যাচাই বাকি।
+
+## v2.6.1 — Awesome Muse Skills রিপো যোগ
+- GitHub ক্যাটালগে `aicodedecode/awesome-muse-skills` যোগ (যাচাই করা: Muse AI-এর SKILL.md স্কিল ক্যাটালগ, MIT) — মোট **২৪৮ টুল** (apt ১৭৬ + GitHub ৭২)। বড় রিপো বলে 'খুব বড়/ভারী' ট্যাগ; ক্লোন/আপডেট/গাইড বাটন আগের মতোই, কোনো স্ক্রিপ্ট অটো-চালানো হয় না — পড়ে বেছে ব্যবহার করতে হবে।
+- **Real phone-এ v2.6.1 এখনো NOT TESTED।**
