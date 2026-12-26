@@ -180,8 +180,8 @@ class MainActivity : AppCompatActivity() {
             return "unknown"
         }
         @JavascriptInterface fun appVersion(): String = try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "1.3.0"
-        } catch (_: Exception) { "1.3.0" }
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "1.4.0"
+        } catch (_: Exception) { "1.4.0" }
 
         /** Latest GitHub release; UI shows popup ONLY if newer than installed. */
         @JavascriptInterface fun checkUpdate(): String {
@@ -271,6 +271,7 @@ class MainActivity : AppCompatActivity() {
             .put("termux", installed("com.termux"))
             .put("runCmdPerm", ContextCompat.checkSelfPermission(this@MainActivity,
                 "com.termux.permission.RUN_COMMAND") == PackageManager.PERMISSION_GRANTED)
+            .put("termuxVer", try { packageManager.getPackageInfo("com.termux", 0).versionName ?: "" } catch (_: Exception) { "" })
             .put("port", portOpen())
             .put("keep", getSharedPreferences("cth", MODE_PRIVATE).getBoolean("keep", false)).toString()
 
@@ -280,37 +281,94 @@ class MainActivity : AppCompatActivity() {
             return "Termux কমান্ডের পারমিশন চাওয়া হয়েছে — Allow দাও"
         }
 
-        private fun kexStartScript(returnToApp: Boolean): String = """
+        /**
+         * KeX start with visible steps + hard timeouts. v1.3.0 hung blank at
+         * step 3: if no KeX/VNC password was set, `nethunter kex` prompts for
+         * one interactively and waits forever in the background (screenshot:
+         * Termux showed only the header). Fixes: detect launcher AND rootfs,
+         * detect missing VNC password, set it from the app password field if
+         * given, stdin from /dev/null so nothing can prompt-hang, timeout on
+         * kex stop, single-flight lock, and on failure print kex.log tail +
+         * exact next step instead of a blank screen.
+         */
+        private fun kexStartScript(returnToApp: Boolean, password: String = ""): String {
+            val ret = if (returnToApp)
+                "am start -n com.cyberteamhelp.kaliterminal/.MainActivity >/dev/null 2>&1" else ":"
+            val pass = if (password.matches(Regex("[A-Za-z0-9]{6,8}"))) password else ""
+            return """
             echo '=== CTH Kali auto-connect ==='
             mkdir -p ~/.termux
             grep -q allow-external-apps ~/.termux/termux.properties 2>/dev/null || echo 'allow-external-apps=true' >> ~/.termux/termux.properties
+            LOCK="${'$'}HOME/.cth-kex-lock"
+            NOW=${'$'}(date +%s)
+            if [ -f "${'$'}LOCK" ]; then
+              AGE=${'$'}((NOW - ${'$'}(cat "${'$'}LOCK" 2>/dev/null || echo 0)))
+              if [ "${'$'}AGE" -lt 150 ]; then echo '[CTH] KeX চালু ইতিমধ্যে চলছে — অপেক্ষা করো, আবার চাপ দিও না'; exit 0; fi
+            fi
+            echo "${'$'}NOW" > "${'$'}LOCK"
+            trap 'rm -f "${'$'}LOCK"' EXIT
             if ! command -v nethunter >/dev/null 2>&1; then
-              echo '[CTH] Kali এখনো ইনস্টল হয়নি — CTH অ্যাপে অটো সেটআপ চালাও'
-              ${if (returnToApp) "am start -n com.cyberteamhelp.kaliterminal/.MainActivity >/dev/null 2>&1" else ""}
-              exit 0
+              echo '[CTH] ❌ Kali ইনস্টল হয়নি (nethunter কমান্ড নেই)'
+              echo '[CTH] পরের ধাপ: CTH অ্যাপে নিচের 🚀 অটো সেটআপ একবার চালাও (Wi-Fi + ১২GB ফাঁকা)'
+              $ret; exit 0
             fi
-            if (echo > /dev/tcp/127.0.0.1/5901) 2>/dev/null; then echo '[CTH] KEX_READY (আগেই চলছে)';
+            ROOTFS=""
+            for d in "${'$'}HOME"/kali-*; do [ -d "${'$'}d" ] && ROOTFS="${'$'}d" && break; done
+            if [ -z "${'$'}ROOTFS" ]; then
+              echo '[CTH] ❌ Kali launcher আছে কিন্তু rootfs ফোল্ডার নেই — ইনস্টল অর্ধেক হয়েছে'
+              echo '[CTH] পরের ধাপ: CTH অ্যাপে 🚀 অটো সেটআপ আবার চালাও, শেষ পর্যন্ত অপেক্ষা করো'
+              $ret; exit 0
+            fi
+            echo "[CTH] ✅ Kali পাওয়া গেছে: ${'$'}ROOTFS"
+            if (echo > /dev/tcp/127.0.0.1/5901) 2>/dev/null; then
+              echo '[CTH] 🟢 KEX_READY (আগেই চলছে)'; $ret; exit 0
+            fi
+            if [ ! -f "${'$'}ROOTFS/home/kali/.vnc/passwd" ] && [ ! -f "${'$'}ROOTFS/root/.vnc/passwd" ]; then
+              ${if (pass.isNotEmpty()) """
+              echo '[CTH] 🔑 KeX পাসওয়ার্ড ছিল না — অ্যাপে দেওয়া পাসওয়ার্ড সেট করছি…'
+              printf '%s\n%s\nn\n' '$pass' '$pass' | timeout 90 nethunter kex passwd
+              echo '[CTH] 🔑 পাসওয়ার্ড সেট শেষ'
+              """ else """
+              echo '[CTH] ❌ KeX পাসওয়ার্ড সেট করা নেই — তাই ডেস্কটপ চালু আটকে যাচ্ছিল'
+              echo '[CTH] পরের ধাপ: CTH অ্যাপে পাসওয়ার্ড লিখে 🖥️ ডেস্কটপে ঢোকো চাপো (নিজে সেট হবে),'
+              echo '[CTH] অথবা এখানে চালাও: nethunter kex passwd'
+              $ret; exit 0
+              """}
+            fi
+            echo '[CTH] ⏳ পুরনো KeX বন্ধ করে নতুন চালু করছি…'
+            timeout 25 nethunter kex stop </dev/null >/dev/null 2>&1 || true
+            : > "${'$'}HOME/kex.log"
+            nohup nethunter kex > "${'$'}HOME/kex.log" 2>&1 </dev/null &
+            READY=0
+            for i in ${'$'}(seq 1 45); do
+              if (echo > /dev/tcp/127.0.0.1/5901) 2>/dev/null; then READY=1; break; fi
+              [ ${'$'}((i % 5)) -eq 0 ] && echo "[CTH] ⏳ অপেক্ষা… ${'$'}((i*2)) সেকেন্ড"
+              sleep 2
+            done
+            if [ "${'$'}READY" = 1 ]; then
+              echo '[CTH] 🟢 KEX_READY — CTH অ্যাপে পাসওয়ার্ড দিয়ে ডেস্কটপে ঢোকো'
+              $ret
             else
-              nethunter kex stop >/dev/null 2>&1 || true
-              nohup nethunter kex > "${'$'}HOME/kex.log" 2>&1 &
-              for i in ${'$'}(seq 1 60); do
-                if (echo > /dev/tcp/127.0.0.1/5901) 2>/dev/null; then echo '[CTH] KEX_READY'; break; fi
-                sleep 2
-              done
+              echo '[CTH] ❌ KeX চালু হয়নি। আসল কারণ (kex.log শেষ লাইন):'
+              tail -20 "${'$'}HOME/kex.log" 2>/dev/null
+              echo '[CTH] পরের ধাপ: ১) nethunter kex passwd দিয়ে পাসওয়ার্ড আবার সেট করো'
+              echo '[CTH] ২) তবু না হলে CTH অ্যাপে 🚀 অটো সেটআপ আবার চালাও  ৩) এই স্ক্রিনের স্ক্রিনশট পাঠাও'
             fi
-            ${if (returnToApp) "am start -n com.cyberteamhelp.kaliterminal/.MainActivity >/dev/null 2>&1; echo '[CTH] CTH অ্যাপে ফিরিয়ে দিলাম — পাসওয়ার্ড দাও'" else ""}
-        """.trimIndent()
+            """.trimIndent()
+        }
 
-        /** Background: start KeX without leaving this app. */
-        @JavascriptInterface fun autoStartKex(): String = sendToTermux(kexStartScript(false), background = true)
+        /** Background: start KeX without leaving this app. Password (if typed) sets KeX passwd when missing. */
+        @JavascriptInterface fun autoStartKex(password: String): String =
+            sendToTermux(kexStartScript(false, password), background = true)
 
         /** Foreground fallback: open Termux visibly, start KeX, script returns to this app. */
-        @JavascriptInterface fun openTermuxAndStart(): String {
+        @JavascriptInterface fun openTermuxAndStart(password: String): String {
             if (!installed("com.termux")) return "আগে Termux (F-Droid) ইনস্টল করো"
             val i = packageManager.getLaunchIntentForPackage("com.termux")
             if (i != null) startActivity(i)
-            Handler(Looper.getMainLooper()).postDelayed({ sendToTermux(kexStartScript(true), background = false) }, 1800)
-            return "Termux খুলছে — KeX চালু হলে নিজে এই অ্যাপে ফিরবে, তারপর পাসওয়ার্ড দাও"
+            Handler(Looper.getMainLooper()).postDelayed(
+                { sendToTermux(kexStartScript(true, password), background = false) }, 1800)
+            return "Termux খুলছে — ধাপগুলো স্ক্রিনে দেখা যাবে; KeX চালু হলে নিজে এই অ্যাপে ফিরবে"
         }
 
         @JavascriptInterface fun openVncAuto(password: String): String {

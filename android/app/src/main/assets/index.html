@@ -38,7 +38,7 @@ input.pass{width:100%;padding:13px;border-radius:12px;border:1px solid #1e7a3a;b
 #updCard .rocket{font-size:44px;animation:bob 1.4s ease-in-out infinite}
 footer{position:fixed;left:0;right:0;bottom:0;background:#020b18ee;padding:10px;text-align:center;font-size:11px;color:#8fd8ff;border-top:1px solid #14532d}
 </style></head><body>
-<h1>🐉 CTH KALI TERMINAL</h1><div class="sub">MEHEBUB HASAN SHIMUL · CYBER TEAM HELP · v1.3.0</div>
+<h1>🐉 CTH KALI TERMINAL</h1><div class="sub">MEHEBUB HASAN SHIMUL · CYBER TEAM HELP · v1.4.0</div>
 <div><span class="badge" id="bTermux">Termux: চেক হচ্ছে…</span><span class="badge" id="bBvnc">bVNC: চেক হচ্ছে…</span><span class="badge" id="bKeep">Keep-Alive: OFF</span></div>
 
 
@@ -57,7 +57,10 @@ footer{position:fixed;left:0;right:0;bottom:0;background:#020b18ee;padding:10px;
 <input class="pass" id="loginPass" type="password" maxlength="8" placeholder="KeX পাসওয়ার্ড (৬–৮ অক্ষর)" autocomplete="off" onkeydown="if(event.key==='Enter')loginDesktop()">
 <button class="big" id="loginBtn" onclick="loginDesktop()">🖥️ ডেস্কটপে ঢোকো</button>
 <div class="row"><button class="alt" onclick="autoConnect(true)">🔄 আবার অটো-কানেক্ট</button>
-<button class="alt" onclick="if(B&&B.openTermuxAndStart)log('$ '+B.openTermuxAndStart())">📱 Termux খুলে চালু করো</button></div>
+<button class="alt" onclick="if(B&&B.openTermuxAndStart)log('$ '+B.openTermuxAndStart(document.getElementById('loginPass').value.trim()))">📱 Termux খুলে চালু করো</button></div>
+<div class="row"><button class="alt" onclick="runCmd('kexPasswd')">🔑 KeX পাসওয়ার্ড সেট (Termux)</button>
+<button class="alt" onclick="copy('c0')">📋 allow-external-apps কপি</button></div>
+<p style="font-size:12px;line-height:1.65;text-align:left;color:#8fd8ff">আটকালে: ১) উপরে পাসওয়ার্ড লিখে <b>ডেস্কটপে ঢোকো</b> — পাসওয়ার্ড না থাকলে নিজে সেট হবে। ২) Termux স্ক্রিনে <b>[CTH]</b> লাইনে কারণ দেখা যাবে। ৩) Kali অর্ধেক ইনস্টল হলে নিচের অটো সেটআপ আবার চালাও।</p>
 <p class="warn" style="font-size:12px;line-height:1.6">Kali এখনো ইনস্টল না হলে নিচের অটো সেটআপ একবার চালাতে হবে। পাসওয়ার্ড অ্যাপে সেভ হয় না। এটা Kali Linux ডেস্কটপ, Windows নয়।</p>
 </div>
 <div class="hero">
@@ -259,7 +262,7 @@ function startUpdate(){
 checkForUpdate();
 
 
-// ---- v1.3.0 auto-connect: app open -> Termux/KeX auto start -> login -> desktop ----
+// ---- v1.4.0 auto-connect: app open -> Termux/KeX auto start -> login -> desktop ----
 let connTimer=null, connTries=0, pendingPass="", termuxOpened=false;
 function setConn(n,msg){document.querySelectorAll('#connSteps div').forEach(d=>{const k=+d.dataset.c;d.className=k<n?"done":(k===n?"on":"")});
   if(msg)$('connStatus').textContent=msg}
@@ -268,12 +271,13 @@ function autoConnect(manual){
   keep(true); connTries=0; termuxOpened=false;
   let d; try{d=JSON.parse(B.diag())}catch(e){d={}}
   if(!d.termux){setConn(1,'❌ Termux নেই — F-Droid থেকে Termux ইনস্টল করো, তারপর আবার খোলো');return}
-  setConn(2,'✅ Termux আছে');
+  setConn(2,'✅ Termux আছে'+(d.termuxVer?' (v'+d.termuxVer+')':''));
+  if(d.termuxVer&&parseFloat(d.termuxVer)<0.118){setConn(1,'⚠️ এই Termux পুরনো (Play Store সংস্করণ) — F-Droid থেকে নতুন Termux নাও, নাহলে Kali চলবে না');return}
   if(!d.runCmdPerm){setConn(2,'🔑 Termux কমান্ডের পারমিশন দাও — Allow চাপো');
     log('$ '+B.requestRunCmdPerm());
     setTimeout(()=>autoConnect(true),4000); return}
   setConn(3,'✅ পারমিশন ঠিক আছে — KeX ডেস্কটপ চালু করছি…');
-  if(!d.port) log('$ '+B.autoStartKex());
+  if(!d.port) log('$ '+B.autoStartKex(pendingPass||$('loginPass').value.trim()));
   clearInterval(connTimer);
   connTimer=setInterval(pollConn,2000); pollConn();
 }
@@ -287,9 +291,9 @@ function pollConn(){
   setConn(3,'⏳ KeX চালু হচ্ছে… ('+(connTries*2)+' সেকেন্ড) পাসওয়ার্ড দিয়ে রাখতে পারো, তৈরি হলেই নিজে ঢুকবে');
   if(connTries===14&&!termuxOpened){termuxOpened=true;
     setConn(3,'📱 Termux সামনে খুলছি — KeX চালু হলে নিজে এই অ্যাপে ফিরবে');
-    log('$ '+B.openTermuxAndStart());}
+    log('$ '+B.openTermuxAndStart(pendingPass||$('loginPass').value.trim()));}
   if(connTries>75){clearInterval(connTimer);
-    setConn(3,'⚠️ KeX চালু হয়নি — Kali ইনস্টল আছে তো? না থাকলে নিচে অটো সেটআপ চালাও; থাকলে Termux-এ nethunter kex passwd দিয়ে পাসওয়ার্ড সেট করো')}
+    setConn(3,'⚠️ KeX চালু হয়নি — Termux স্ক্রিনে [CTH] লাইনে আসল কারণ লেখা আছে, স্ক্রিনশট দাও। সাধারণ কারণ: Kali ইনস্টল অর্ধেক (নিচে অটো সেটআপ আবার চালাও) বা KeX পাসওয়ার্ড নেই (পাসওয়ার্ড লিখে ডেস্কটপে ঢোকো চাপো)')}
 }
 function loginDesktop(){
   const pass=$('loginPass').value.trim()||$('kexPass').value.trim();

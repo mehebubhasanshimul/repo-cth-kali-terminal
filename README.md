@@ -38,3 +38,7 @@ GitHub Actions: `.github/workflows/build-apk.yml` (রিপোতে পেস�
 - লগইন উইন্ডোতে KeX পাসওয়ার্ড দিলেই ডেস্কটপ; KeX তৈরি না হলে পাসওয়ার্ড ধরে রেখে তৈরি হলেই নিজে ঢোকে। পাসওয়ার্ড সেভ হয় না।
 - ফিক্স: `com.termux.permission.RUN_COMMAND` dangerous পারমিশন runtime-এ চাওয়া হয়নি বলে v1.2.0-তে Termux কমান্ড নীরবে ব্যর্থ হতো — এখন অ্যাপ খুললেই Allow চাইবে।
 - Kali ইনস্টল না থাকলে অটো সেটআপ একবার চালাতে হবে; KeX পাসওয়ার্ড সেট না থাকলে `nethunter kex passwd` লাগবে।
+
+## v1.4.0 — KeX আটকে থাকা ফিক্স (step 3 blank)
+কারণ: KeX/VNC পাসওয়ার্ড সেট না থাকলে `nethunter kex` ব্যাকগ্রাউন্ডে পাসওয়ার্ড চেয়ে অনন্ত অপেক্ষা করত — Termux-এ শুধু হেডার, অ্যাপ step 3-তে আটকে থাকত।
+ফিক্স: launcher + rootfs (`~/kali-*`) আলাদা করে যাচাই, `.vnc/passwd` না থাকলে অ্যাপে লেখা পাসওয়ার্ড দিয়ে নিজে সেট, stdin `/dev/null` (prompt-hang অসম্ভব), `kex stop`-এ timeout, single-flight lock (দুইবার চালু নয়), ব্যর্থ হলে `kex.log`-এর শেষ লাইন + পরের ধাপ Termux স্ক্রিনেই, পুরনো Play Store Termux (<0.118) হলে সতর্কবার্তা।
