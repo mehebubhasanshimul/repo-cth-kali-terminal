@@ -185,7 +185,7 @@ class VncActivity : Activity() {
      *  - auth code 1: running KeX still holds an old password;
      *  - black screen: frames arrive but XFCE never draws (broken
      *    xstartup / dbus session), then the session dies and KeX drops.
-     * Runs DesktopRepair.script in Termux (xstartup+dbus+1280x720,
+     * Runs DesktopRepair.script in Termux (xstartup+dbus+XFCE components+1024x600,
      * Kali36 sync, KeX restart, log tails), waits for the port cycle,
      * then reconnects. The repairing flag stops the dropped-connection
      * handler from racing a second restart -- that race plus the old
@@ -206,7 +206,7 @@ class VncActivity : Activity() {
         generation++
         try { socket?.close() } catch (_: Exception) {}
         out = null; running = true
-        setStatus("🛠️ $reason — ডেস্কটপ মেরামত করছি (xstartup/dbus/1280x720, চেষ্টা $attempt)…")
+        setStatus("🛠️ $reason — ডেস্কটপ মেরামত করছি (xstartup/dbus/XFCE panel+wallpaper, চেষ্টা $attempt)…")
         thread {
             try {
                 val credential = LocalKexCredential.getOrCreate(this)
@@ -450,7 +450,7 @@ class VncActivity : Activity() {
                         authRepairAttempts = 0; reconnectAttempts = 0; desktopRepairAttempts = 0
                     }
                 } else healthySince = 0L
-                if (black && localMode && !repairing && desktopRepairAttempts < 1 &&
+                if (black && localMode && !repairing && desktopRepairAttempts < 2 &&
                     now - connectedAt > 20000) {
                     setStatus("🖥️ ফ্রেম আসছে কিন্তু স্ক্রিন কালো — XFCE সেশন ওঠেনি। নিজে ডেস্কটপ মেরামত করছি…")
                     desktopRepairAndRetry("কালো স্ক্রিন (XFCE সেশন ওঠেনি)")
@@ -466,6 +466,10 @@ class VncActivity : Activity() {
                     setStatus("🖥️ $serverName · ${fbW}×${fbH} · ফ্রেম $framesReceived · " +
                         (if (black) "স্ক্রিন কালো — মেরামতের পরও কালো থাকলে 🛠️ Fix চাপো, Termux-এ সেশন লগ দেখা যাবে"
                          else "ফ্রেম আসছে না (${age / 1000}s) — পুরো রিফ্রেশ পাঠানো হয়েছে"))
+                } else if (framesReceived > 0 && black) {
+                    // Terminal-only / black desktop (2026-12-26 23:58 screenshot):
+                    // never paint this green -- panel/wallpaper never loaded.
+                    setStatus("🖥️ $serverName · ${fbW}×${fbH} · ফ্রেম $framesReceived · ডেস্কটপ কালো/শুধু terminal — 🛠️ Fix চাপো")
                 } else if (framesReceived > 0) {
                     setStatus("🟢 $serverName · ${fbW}×${fbH} · ফ্রেম $framesReceived · টাচে মাউস চলবে")
                 }

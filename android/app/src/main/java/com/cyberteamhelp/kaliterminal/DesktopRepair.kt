@@ -3,21 +3,24 @@ package com.cyberteamhelp.kaliterminal
 /**
  * Desktop (XFCE/KeX) session repair, shared by MainActivity and VncActivity.
  *
- * v1.9.0 black-screen diagnosis (user screenshots 2026-12-26 23:04):
- * VNC frames WERE arriving (frame 1 -> 15) at 1920x1200, but the picture
- * stayed black with only a mouse cursor, then KeX restarted in a loop.
- * That means Xtigervnc was alive but the XFCE session never drew: the old
- * code only created xstartup when it was missing/empty, so a broken or
- * dbus-less existing xstartup was kept forever; when the session process
- * exited, the VNC server died, the app restarted KeX, and the first black
- * frame reset the repair counter -- an endless restart loop.
+ * v2.5.0 terminal-only diagnosis (user screenshot 2026-12-26 23:58):
+ * VNC frames WERE arriving (1024x600, frame 21) and a terminal window was
+ * open, but the desktop behind it stayed black -- no XFCE panel, no
+ * wallpaper, no window decorations. Xtigervnc and the terminal were alive;
+ * xfwm4 / xfce4-panel / xfdesktop never came up. The old xstartup relied
+ * solely on `startxfce4`, so a broken session-manager state or XFCE config
+ * silently produced a terminal-only black desktop.
  *
- * Fix: force-rewrite a known-good xstartup (old one backed up once) with
- * dbus-launch/dbus-run-session fallbacks, session logging to
- * ~/.vnc/cth-session.log, a coloured root window so "X works but XFCE
- * died" is visible instead of pure black, an xterm log fallback, stale
- * X/ICE/session-cache cleanup, machine-id for dbus, and a phone-sized
- * 1024x600 geometry (1920x1200 was the TigerVNC default and is heavy).
+ * Fix: xstartup no longer trusts the session manager. It starts a dbus
+ * session itself, then launches and supervises each desktop component
+ * (xfsettingsd, xfwm4 with compositor off, xfdesktop for wallpaper,
+ * xfce4-panel), restarting any that dies and logging every step with PIDs
+ * to ~/.vnc/cth-session.log (CTH-XFCE-READY when panel+desktop+wm are all
+ * alive). A one-time XFCE config reset (old config backed up, marker file
+ * prevents repeats) lets panel/desktop rebuild from defaults. The repair
+ * script verifies every component binary, apt-installs only what is
+ * missing, and prints the live process list + session log tail so the real
+ * failure is visible instead of a black screen.
  * Scripts use "§" for "$" so Kotlin templates do not eat shell variables.
  */
 object DesktopRepair {
@@ -30,7 +33,7 @@ object DesktopRepair {
      */
     fun sessionFixBlock(): String = sh("""
         cth_desktop_fix() {
-          echo '[CTH] 🖥️ ডেস্কটপ সেশন মেরামত: xstartup + dbus + geometry 1024x600…'
+          echo '[CTH] 🖥️ ডেস্কটপ সেশন মেরামত: XFCE panel+wallpaper+wm + dbus + geometry 1024x600…'
           if [ ! -s "§ROOTFS/etc/machine-id" ]; then
             mkdir -p "§ROOTFS/etc" "§ROOTFS/var/lib/dbus"
             head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' > "§ROOTFS/etc/machine-id"
@@ -44,55 +47,122 @@ object DesktopRepair {
                 "§PREFIX/tmp/.X1-lock" "§PREFIX/tmp/.X11-unix/X1" 2>/dev/null || true
           for U in kali root; do
             if [ "§U" = root ]; then D="§ROOTFS/root"; else D="§ROOTFS/home/kali"; fi
-            mkdir -p "§D/.vnc" "§D/.cache"
+            mkdir -p "§D/.vnc" "§D/.cache" "§D/.config"
+            # One-time XFCE config reset (v2.5.0): a broken ~/.config/xfce4
+            # is exactly how panel/wallpaper silently never load while a
+            # terminal still opens. Back it up once, let XFCE rebuild from
+            # /etc/xdg defaults, marker stops repeat resets wiping settings.
+            if [ ! -f "§D/.config/.cth-xfce-desktop-v250" ]; then
+              if [ -d "§D/.config/xfce4" ]; then
+                BAK="§D/.config/xfce4.cth-bak-v250"
+                [ -e "§BAK" ] && BAK="§BAK.§(date +%s)"
+                mv "§D/.config/xfce4" "§BAK" 2>/dev/null && \
+                  echo "[CTH] ভাঙা XFCE config ব্যাকআপ: §U/.config/§(basename "§BAK") — panel/wallpaper default থেকে তৈরি হবে"
+              fi
+              rm -rf "§D/.cache/xfce4" "§D/.cache/sessions" 2>/dev/null || true
+              date > "§D/.config/.cth-xfce-desktop-v250" 2>/dev/null || true
+            fi
             if [ -s "§D/.vnc/xstartup" ] && ! grep -q CTH-XSTARTUP "§D/.vnc/xstartup" 2>/dev/null; then
               cp -n "§D/.vnc/xstartup" "§D/.vnc/xstartup.cth-bak" 2>/dev/null || true
               echo "[CTH] পুরনো xstartup ব্যাকআপ: §U/.vnc/xstartup.cth-bak"
             fi
             cat > "§D/.vnc/xstartup" <<'CTH_XEOF'
         #!/bin/sh
-        # CTH-XSTARTUP v2.1.0 - XFCE session with dbus + visible failure log
+        # CTH-XSTARTUP v2.5.0 - XFCE components supervised, no session-manager trust
+        case "§(id -un 2>/dev/null)" in
+          kali) HOME=/home/kali ;;
+          root) HOME=/root ;;
+        esac
+        export HOME
+        mkdir -p "§HOME/.vnc" 2>/dev/null
         exec >>"§HOME/.vnc/cth-session.log" 2>&1
         echo "[CTH] xstartup শুরু §(date) user=§(id -un) HOME=§HOME DISPLAY=§DISPLAY"
         unset SESSION_MANAGER
         unset DBUS_SESSION_BUS_ADDRESS
+        export DISPLAY="§{DISPLAY:-:1}"
+        export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
         export XDG_SESSION_TYPE=x11
         export XDG_CURRENT_DESKTOP=XFCE
+        export XDG_CONFIG_HOME="§HOME/.config"
+        export XDG_CACHE_HOME="§HOME/.cache"
+        export XDG_DATA_DIRS=/usr/share:/usr/local/share
+        export XDG_CONFIG_DIRS=/etc/xdg
         export LIBGL_ALWAYS_SOFTWARE=1
         export XDG_RUNTIME_DIR="/tmp/runtime-§(id -u)"
-        mkdir -p "§XDG_RUNTIME_DIR" && chmod 700 "§XDG_RUNTIME_DIR"
-        xset s off -dpms 2>/dev/null || true
-        xsetroot -solid "#123a52" 2>/dev/null || true
-        if ! command -v startxfce4 >/dev/null 2>&1 && ! command -v xfce4-session >/dev/null 2>&1 && command -v xterm >/dev/null 2>&1; then
-          echo "[CTH] XFCE নেই — xterm fallback ডেস্কটপ খুলছি (apt-এর জন্য অপেক্ষা নয়)"
-          exec xterm -geometry 110x32+10+10 -title "CTH Kali Terminal (xterm fallback)" -e sh -c 'echo "XFCE নেই, xterm fallback চলছে। Kali shell ব্যবহার করা যাবে।"; exec bash'
+        mkdir -p "§XDG_RUNTIME_DIR" "§XDG_CONFIG_HOME" "§XDG_CACHE_HOME" && chmod 700 "§XDG_RUNTIME_DIR"
+        if [ -z "§DBUS_SESSION_BUS_ADDRESS" ] && command -v dbus-launch >/dev/null 2>&1; then
+          eval "§(dbus-launch --sh-syntax 2>/dev/null)"
+          if [ -n "§DBUS_SESSION_BUS_ADDRESS" ]; then echo "[CTH] dbus session চালু"; else echo "[CTH] dbus session ব্যর্থ"; fi
         fi
-        if command -v dbus-launch >/dev/null 2>&1 && command -v startxfce4 >/dev/null 2>&1; then
-          dbus-launch --exit-with-session startxfce4
-        elif command -v dbus-run-session >/dev/null 2>&1 && command -v startxfce4 >/dev/null 2>&1; then
-          dbus-run-session startxfce4
-        elif command -v startxfce4 >/dev/null 2>&1; then
-          startxfce4
-        elif command -v xfce4-session >/dev/null 2>&1; then
-          xfce4-session
-        else
-          echo "[CTH] XFCE নেই: startxfce4/xfce4-session পাওয়া যায়নি"
+        timeout 3 xset s off -dpms 2>/dev/null || true
+        timeout 3 xsetroot -solid "#123a52" 2>/dev/null || true
+        cth_alive() { [ -n "§1" ] && kill -0 "§1" 2>/dev/null; }
+        PID_SETTINGS=""; PID_WM=""; PID_DESKTOP=""; PID_PANEL=""
+        cth_start_components() {
+          if ! cth_alive "§PID_SETTINGS" && command -v xfsettingsd >/dev/null 2>&1; then
+            xfsettingsd --sm-client-disable >/dev/null 2>&1 & PID_SETTINGS=§!
+            echo "[CTH] xfsettingsd pid=§PID_SETTINGS"
+          fi
+          if ! cth_alive "§PID_WM" && command -v xfwm4 >/dev/null 2>&1; then
+            xfwm4 --sm-client-disable --compositor=off >/dev/null 2>&1 & PID_WM=§!
+            echo "[CTH] xfwm4 (window manager) pid=§PID_WM"
+          fi
+          if ! cth_alive "§PID_DESKTOP" && command -v xfdesktop >/dev/null 2>&1; then
+            xfdesktop >/dev/null 2>&1 & PID_DESKTOP=§!
+            echo "[CTH] xfdesktop (wallpaper) pid=§PID_DESKTOP"
+          fi
+          if ! cth_alive "§PID_PANEL" && command -v xfce4-panel >/dev/null 2>&1; then
+            xfce4-panel >/dev/null 2>&1 & PID_PANEL=§!
+            echo "[CTH] xfce4-panel pid=§PID_PANEL"
+          fi
+        }
+        cth_set_wallpaper() {
+          command -v xfconf-query >/dev/null 2>&1 || return 0
+          IMG=""
+          for C in /usr/share/backgrounds/kali/kali-16x9.png /usr/share/backgrounds/kali/kali-16x9.jpg \
+                   /usr/share/backgrounds/xfce/xfce-blue.jpg /usr/share/backgrounds/xfce/xfce-teal.jpg; do
+            [ -f "§C" ] && { IMG="§C"; break; }
+          done
+          [ -z "§IMG" ] && IMG=§(ls /usr/share/backgrounds/kali/*.png /usr/share/backgrounds/kali/*.jpg /usr/share/backgrounds/xfce/*.jpg 2>/dev/null | head -1)
+          [ -z "§IMG" ] && { echo "[CTH] wallpaper ছবি পাওয়া যায়নি — xfdesktop default রঙ দেখাবে"; return 0; }
+          for MON in monitorVirtual-1 monitor0 monitorVNC-0 monitorVirtual1; do
+            timeout 5 xfconf-query -c xfce4-desktop -p "/backdrop/screen0/§MON/workspace0/last-image" -n -t string -s "§IMG" 2>/dev/null
+            timeout 5 xfconf-query -c xfce4-desktop -p "/backdrop/screen0/§MON/workspace0/image-style" -n -t int -s 5 2>/dev/null
+          done
+          timeout 5 xfdesktop --reload >/dev/null 2>&1 || true
+          echo "[CTH] wallpaper সেট: §IMG"
+        }
+        if ! command -v xfce4-panel >/dev/null 2>&1 && ! command -v xfdesktop >/dev/null 2>&1 && ! command -v xfwm4 >/dev/null 2>&1; then
+          echo "[CTH] XFCE component নেই (panel/desktop/wm একটাও নয়) — মেরামত বাটনে apt ইনস্টল লাগবে"
+          if command -v xfce4-terminal >/dev/null 2>&1; then
+            exec xfce4-terminal --geometry=110x32+10+10 -T "CTH session log" -e sh -c 'tail -n 60 "§HOME/.vnc/cth-session.log"; echo; echo "XFCE component নেই - CTH অ্যাপে Fix চাপো"; sleep 3600'
+          elif command -v xterm >/dev/null 2>&1; then
+            exec xterm -geometry 110x32+10+10 -title "CTH session log" -e sh -c 'tail -n 60 "§HOME/.vnc/cth-session.log"; sleep 3600'
+          fi
+          sleep 3600; exit 0
         fi
-        echo "[CTH] XFCE সেশন শেষ code=§? §(date) - উপরের লাইনে আসল কারণ"
-        if command -v xterm >/dev/null 2>&1; then
-          exec xterm -geometry 110x32+10+10 -title "CTH session log" -e sh -c 'tail -n 60 "§HOME/.vnc/cth-session.log"; echo; echo "XFCE চালু হয়নি - এই লগের স্ক্রিনশট পাঠাও"; sleep 3600'
-        fi
-        sleep 3600
+        cth_start_components
+        sleep 3
+        cth_set_wallpaper
+        READY_LOGGED=0; TICKS=0
+        while :; do
+          cth_start_components
+          if [ "§READY_LOGGED" = 0 ] && cth_alive "§PID_WM" && cth_alive "§PID_DESKTOP" && cth_alive "§PID_PANEL"; then
+            echo "[CTH] CTH-XFCE-READY panel+wallpaper+wm চলছে §(date)"
+            READY_LOGGED=1
+          fi
+          TICKS=§((TICKS + 1))
+          if [ §((TICKS % 6)) -eq 0 ]; then
+            echo "[CTH] component অবস্থা wm=§{PID_WM:-নেই} desktop=§{PID_DESKTOP:-নেই} panel=§{PID_PANEL:-নেই} settings=§{PID_SETTINGS:-নেই}"
+          fi
+          sleep 5
+        done
         CTH_XEOF
             chmod +x "§D/.vnc/xstartup" 2>/dev/null || true
             printf '%s\n' 'geometry=1024x600' 'depth=24' 'localhost' > "§D/.vnc/config"
             rm -f "§D/.ICEauthority" "§D/.vnc/"*.pid 2>/dev/null || true
-            if [ -d "§D/.cache/sessions" ]; then
-              rm -rf "§D/.cache/sessions.cth-bak"
-              mv "§D/.cache/sessions" "§D/.cache/sessions.cth-bak" 2>/dev/null || true
-            fi
           done
-          for B in startxfce4 xfce4-session dbus-launch dbus-run-session Xtigervnc Xvnc vncserver xterm xsetroot; do
+          for B in startxfce4 xfce4-session xfwm4 xfce4-panel xfdesktop xfsettingsd xfce4-terminal dbus-launch dbus-run-session Xtigervnc Xvnc vncserver xterm xsetroot; do
             if [ -x "§ROOTFS/usr/bin/§B" ]; then echo "[CTH] ✅ §B আছে"; else echo "[CTH] ❌ §B নেই"; fi
           done
         }
@@ -100,9 +170,10 @@ object DesktopRepair {
 
     /**
      * Full visible repair: stop KeX, fix the session, install the desktop
-     * packages only if they are actually missing, sync the Kali36 default,
-     * restart KeX at 1024x600 and print the session/VNC log tails so the
-     * real failure reason is on screen instead of a black desktop.
+     * component packages only if some are actually missing, sync the
+     * Kali36 default, restart KeX at 1024x600, then print the live XFCE
+     * process list + session log tail so the real failure reason is on
+     * screen instead of a terminal-only black desktop.
      */
     fun script(password: String, syncId: String, openDesktopAfter: Boolean): String {
         val pass = if (password.matches(Regex("[A-Za-z0-9]{6,8}"))) password else "Kali36"
@@ -116,7 +187,7 @@ object DesktopRepair {
             export PATH=§PREFIX/bin:/usr/bin:/bin:§{PATH:-}
             export TERM=xterm-256color
             cd §HOME || exit 0
-            echo '=== CTH ডেস্কটপ মেরামত v2.1.0 — ধাপে ধাপে প্রগ্রেস ==='
+            echo '=== CTH ডেস্কটপ মেরামত v2.5.0 — XFCE panel+wallpaper ধাপে ধাপে ==='
             echo '[CTH] ধাপ 1/6 rootfs যাচাই…'
             rm -f "§HOME/.cth-kex-lock"
             ROOTFS=""
@@ -131,17 +202,19 @@ object DesktopRepair {
             __SESSION_FIX__
             echo '[CTH] ধাপ 2/6 পুরনো KeX বন্ধ করছি (সর্বোচ্চ 12 সেকেন্ড)…'
             timeout 12 nethunter kex stop </dev/null >/dev/null 2>&1 || true
-            echo '[CTH] ধাপ 3/6 xstartup/dbus/geometry ঠিক করছি…'
+            echo '[CTH] ধাপ 3/6 xstartup/XFCE config/dbus/geometry ঠিক করছি…'
             cth_desktop_fix
-            if [ ! -x "§ROOTFS/usr/bin/startxfce4" ] && [ -x "§ROOTFS/usr/bin/xterm" ]; then
-              echo '[CTH] ধাপ 4/6 XFCE নেই কিন্তু xterm আছে — apt-এ আটকে না থেকে xterm fallback ডেস্কটপ খুলবো'
-            elif [ ! -x "§ROOTFS/usr/bin/startxfce4" ] || [ ! -x "§ROOTFS/usr/bin/dbus-launch" ]; then
-              echo '[CTH] ধাপ 4/6 XFCE/dbus/xterm নেই — ছোট প্যাকেজ ইনস্টল (সর্বোচ্চ 5+8 মিনিট, প্রগ্রেস এখানেই দেখা যাবে)…'
+            MISSING=""
+            for B in xfwm4 xfce4-panel xfdesktop xfsettingsd xfce4-terminal dbus-launch; do
+              [ -x "§ROOTFS/usr/bin/§B" ] || MISSING="§MISSING §B"
+            done
+            if [ -n "§MISSING" ]; then
+              echo "[CTH] ধাপ 4/6 XFCE component নেই:§MISSING — targeted apt ইনস্টল (প্রগ্রেস এখানেই, সর্বোচ্চ 5+10 মিনিট)…"
               timeout 300 nethunter sudo apt-get update || echo '[CTH] ⚠️ apt update timeout/ব্যর্থ — তবু install চেষ্টা করছি'
-              timeout 480 nethunter sudo apt-get install -y dbus-x11 xterm tigervnc-standalone-server x11-xserver-utils || echo '[CTH] ⚠️ apt install timeout/ব্যর্থ — xterm থাকলে fallback-এ ঢুকবো'
+              timeout 600 nethunter sudo apt-get install -y xfce4-session xfwm4 xfdesktop4 xfce4-panel xfce4-settings xfce4-terminal dbus-x11 xterm tigervnc-standalone-server x11-xserver-utils || echo '[CTH] ⚠️ apt install timeout/ব্যর্থ — নিচের লগ দেখো'
               cth_desktop_fix
             else
-              echo '[CTH] ধাপ 4/6 XFCE/dbus আছে — apt লাগবে না'
+              echo '[CTH] ধাপ 4/6 XFCE component সব আছে (panel/wallpaper/wm) — apt লাগবে না'
             fi
             echo '[CTH] ধাপ 5/6 Kali36 পাসওয়ার্ড সিঙ্ক (সর্বোচ্চ 30 সেকেন্ড)…'
             rm -f "§ROOTFS/home/kali/.vnc/passwd" "§ROOTFS/root/.vnc/passwd" "§ROOTFS/home/kali/.vnc/.cth-local-sync"
@@ -160,14 +233,27 @@ object DesktopRepair {
               if [ §((i % 10)) -eq 0 ]; then echo "[CTH] ⏳ KeX অপেক্ষা §i/60 সেকেন্ড…"; fi
               sleep 1
             done
-            sleep 3
-            echo '[CTH] --- XFCE সেশন লগ (শেষ 25 লাইন) ---'
-            tail -25 "§ROOTFS/home/kali/.vnc/cth-session.log" 2>/dev/null
+            sleep 8
+            echo '[CTH] --- XFCE process তালিকা (panel/wallpaper/wm সত্যিই চলছে কিনা) ---'
+            FOUND=0
+            for p in /proc/[0-9]*/cmdline; do
+              CMD=§(tr '\0' ' ' < "§p" 2>/dev/null)
+              case "§CMD" in
+                *xfwm4*|*xfce4-panel*|*xfdesktop*|*xfsettingsd*|*Xtigervnc*|*xfce4-session*)
+                  echo "[CTH] চলছে: §CMD"; FOUND=1 ;;
+              esac
+            done
+            [ "§FOUND" = 0 ] && echo '[CTH] ❌ কোনো XFCE process চলছে না — নিচের সেশন লগেই কারণ'
+            grep -q CTH-XFCE-READY "§ROOTFS/home/kali/.vnc/cth-session.log" 2>/dev/null && \
+              echo '[CTH] 🟢 CTH-XFCE-READY — panel+wallpaper+wm উঠেছে' || \
+              echo '[CTH] ⚠️ XFCE-READY লগ আসেনি — নিচের সেশন লগের স্ক্রিনশট পাঠাও'
+            echo '[CTH] --- XFCE সেশন লগ (শেষ 60 লাইন) ---'
+            tail -60 "§ROOTFS/home/kali/.vnc/cth-session.log" 2>/dev/null
             echo '[CTH] --- VNC লগ (শেষ 15 লাইন) ---'
             tail -15 "§ROOTFS/home/kali/.vnc/"*.log 2>/dev/null | tail -30
             tail -10 "§HOME/kex.log" 2>/dev/null
             if [ "§READY" = 1 ]; then
-              echo '[CTH] 🟢 KEX_READY — ডেস্কটপ খুলবে। তবু কালো থাকলে উপরের সেশন লগের স্ক্রিনশট পাঠাও'
+              echo '[CTH] 🟢 KEX_READY — ডেস্কটপ খুলবে। panel/wallpaper না এলে উপরের process+সেশন লগের স্ক্রিনশট পাঠাও'
               __OPEN__
             else
               echo '[CTH] ❌ KeX চালু হয়নি — উপরের লগের স্ক্রিনশট পাঠাও'

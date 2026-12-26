@@ -108,7 +108,7 @@ class MainActivity : AppCompatActivity() {
         web.addJavascriptInterface(Bridge(), "CTHNative")
         val frame = FrameLayout(this); frame.addView(web, FrameLayout.LayoutParams(-1, -1))
         val splash = TextView(this).apply {
-            text = "🐉\nCTH KALI TERMINAL\nv2.4.1 · সরাসরি ডেস্কটপ\nMEHEBUB HASAN SHIMUL · CYBER TEAM HELP"
+            text = "🐉\nCTH KALI TERMINAL\nv2.5.0 · সরাসরি ডেস্কটপ\nMEHEBUB HASAN SHIMUL · CYBER TEAM HELP"
             gravity = Gravity.CENTER; textSize = 24f; setTextColor(Color.WHITE); setBackgroundColor(Color.rgb(3, 20, 13))
         }
         frame.addView(splash, FrameLayout.LayoutParams(-1, -1)); setContentView(frame)
@@ -180,8 +180,8 @@ class MainActivity : AppCompatActivity() {
             return "unknown"
         }
         @JavascriptInterface fun appVersion(): String = try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "2.4.1"
-        } catch (_: Exception) { "2.4.1" }
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "2.5.0"
+        } catch (_: Exception) { "2.5.0" }
 
         /** Latest GitHub release; UI shows popup ONLY if newer than installed. */
         @JavascriptInterface fun checkUpdate(): String {
@@ -788,7 +788,7 @@ class MainActivity : AppCompatActivity() {
 
         /** Sends a fixed, allowlisted command to Termux via its official RUN_COMMAND intent. */
         @JavascriptInterface fun runTermux(key: String): String {
-            // v2.4.1 PC-like App Store: fixed allowlist only (no arbitrary
+            // v2.5.0 PC-like App Store: fixed allowlist only (no arbitrary
             // package names from JS). Foreground Termux = visible apt progress.
             val apps = mapOf(
                 "app_firefox" to "firefox-esr", "app_chromium" to "chromium",
