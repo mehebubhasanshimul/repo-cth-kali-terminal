@@ -189,26 +189,30 @@ class VncActivity : Activity() {
                     putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/bash")
                     putExtra("com.termux.RUN_COMMAND_ARGUMENTS", arrayOf("-c", script))
                     putExtra("com.termux.RUN_COMMAND_WORKDIR", "/data/data/com.termux/files/home")
-                    putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
+                    putExtra("com.termux.RUN_COMMAND_BACKGROUND", false)
                     putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", "0")
                 }
+                // v2.1.0: foreground Termux so repair progress is visible;
+                // background repair looked frozen for minutes (54s screenshot).
+                try { startActivity(packageManager.getLaunchIntentForPackage("com.termux")) } catch (_: Exception) {}
+                Thread.sleep(1200)
                 startService(i)
-                Thread.sleep(5000)
+                Thread.sleep(2000)
                 var waited = 0
-                while (running && portOpen() && waited < 45) {
-                    setStatus("⏳ ডেস্কটপ মেরামত: পুরনো KeX বন্ধ হচ্ছে… ($waited সেকেন্ড)")
+                while (running && portOpen() && waited < 20) {
+                    setStatus("⏳ মেরামত ধাপ 2/6: পুরনো KeX বন্ধ হচ্ছে… ($waited/20 সেকেন্ড) — প্রগ্রেস Termux-এ দেখো")
                     Thread.sleep(1000); waited++
                 }
                 waited = 0
-                while (running && !portOpen() && waited < 240) {
-                    setStatus("⏳ ডেস্কটপ মেরামত চলছে… xstartup/dbus ঠিক হয়ে KeX চালু হলেই নিজে ঢুকবো ($waited সেকেন্ড)")
+                while (running && !portOpen() && waited < 150) {
+                    setStatus("⏳ মেরামত চলছে ($waited/150 সেকেন্ড) — ধাপ Termux স্ক্রিনে দেখো; KeX খুললেই নিজে ঢুকবো")
                     Thread.sleep(1000); waited++
                 }
                 if (!running) { repairing = false; return@thread }
                 repairing = false
                 if (portOpen()) connectLocal()
                 else {
-                    setStatus("🔴 KeX চালু হয়নি — Termux স্ক্রিনে [CTH] লগের স্ক্রিনশট দাও, অথবা হোমে 🖥️ ডেস্কটপ মেরামত চাপো")
+                    setStatus("🔴 150 সেকেন্ডে KeX খোলেনি — Termux-এর শেষ [CTH] লাইনের স্ক্রিনশট দাও (কোন ধাপে আটকেছে সেখানেই আছে)")
                     runOnUiThread { askPassword() }
                 }
             } catch (e: Exception) {

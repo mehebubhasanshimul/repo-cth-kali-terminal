@@ -51,7 +51,7 @@ object DesktopRepair {
             fi
             cat > "§D/.vnc/xstartup" <<'CTH_XEOF'
         #!/bin/sh
-        # CTH-XSTARTUP v1.9.0 - XFCE session with dbus + visible failure log
+        # CTH-XSTARTUP v2.1.0 - XFCE session with dbus + visible failure log
         exec >>"§HOME/.vnc/cth-session.log" 2>&1
         echo "[CTH] xstartup শুরু §(date) user=§(id -un) HOME=§HOME DISPLAY=§DISPLAY"
         unset SESSION_MANAGER
@@ -63,6 +63,10 @@ object DesktopRepair {
         mkdir -p "§XDG_RUNTIME_DIR" && chmod 700 "§XDG_RUNTIME_DIR"
         xset s off -dpms 2>/dev/null || true
         xsetroot -solid "#123a52" 2>/dev/null || true
+        if ! command -v startxfce4 >/dev/null 2>&1 && ! command -v xfce4-session >/dev/null 2>&1 && command -v xterm >/dev/null 2>&1; then
+          echo "[CTH] XFCE নেই — xterm fallback ডেস্কটপ খুলছি (apt-এর জন্য অপেক্ষা নয়)"
+          exec xterm -geometry 110x32+10+10 -title "CTH Kali Terminal (xterm fallback)" -e sh -c 'echo "XFCE নেই, xterm fallback চলছে। Kali shell ব্যবহার করা যাবে।"; exec bash'
+        fi
         if command -v dbus-launch >/dev/null 2>&1 && command -v startxfce4 >/dev/null 2>&1; then
           dbus-launch --exit-with-session startxfce4
         elif command -v dbus-run-session >/dev/null 2>&1 && command -v startxfce4 >/dev/null 2>&1; then
@@ -112,7 +116,8 @@ object DesktopRepair {
             export PATH=§PREFIX/bin:/usr/bin:/bin:§{PATH:-}
             export TERM=xterm-256color
             cd §HOME || exit 0
-            echo '=== CTH ডেস্কটপ মেরামত (কালো স্ক্রিন ফিক্স v1.9.0) ==='
+            echo '=== CTH ডেস্কটপ মেরামত v2.1.0 — ধাপে ধাপে প্রগ্রেস ==='
+            echo '[CTH] ধাপ 1/6 rootfs যাচাই…'
             rm -f "§HOME/.cth-kex-lock"
             ROOTFS=""
             for dir in "§HOME/kali-arm64" "§HOME/kali-armhf" "§HOME"/kali-*; do
@@ -124,32 +129,38 @@ object DesktopRepair {
             fi
             echo "[CTH] rootfs: §ROOTFS"
             __SESSION_FIX__
-            echo '[CTH] ⏳ পুরনো KeX বন্ধ করছি…'
-            timeout 25 nethunter kex stop </dev/null >/dev/null 2>&1 || true
+            echo '[CTH] ধাপ 2/6 পুরনো KeX বন্ধ করছি (সর্বোচ্চ 12 সেকেন্ড)…'
+            timeout 12 nethunter kex stop </dev/null >/dev/null 2>&1 || true
+            echo '[CTH] ধাপ 3/6 xstartup/dbus/geometry ঠিক করছি…'
             cth_desktop_fix
-            if [ ! -x "§ROOTFS/usr/bin/startxfce4" ] || [ ! -x "§ROOTFS/usr/bin/dbus-launch" ]; then
-              echo '[CTH] ⚠️ XFCE/dbus প্যাকেজ নেই — ইনস্টল করছি (ইন্টারনেট লাগবে, কয়েক মিনিট)…'
-              timeout 900 nethunter sudo apt-get update
-              timeout 1800 nethunter sudo apt-get install -y dbus-x11 kali-desktop-xfce tigervnc-standalone-server x11-xserver-utils xterm
+            if [ ! -x "§ROOTFS/usr/bin/startxfce4" ] && [ -x "§ROOTFS/usr/bin/xterm" ]; then
+              echo '[CTH] ধাপ 4/6 XFCE নেই কিন্তু xterm আছে — apt-এ আটকে না থেকে xterm fallback ডেস্কটপ খুলবো'
+            elif [ ! -x "§ROOTFS/usr/bin/startxfce4" ] || [ ! -x "§ROOTFS/usr/bin/dbus-launch" ]; then
+              echo '[CTH] ধাপ 4/6 XFCE/dbus/xterm নেই — ছোট প্যাকেজ ইনস্টল (সর্বোচ্চ 5+8 মিনিট, প্রগ্রেস এখানেই দেখা যাবে)…'
+              timeout 300 nethunter sudo apt-get update || echo '[CTH] ⚠️ apt update timeout/ব্যর্থ — তবু install চেষ্টা করছি'
+              timeout 480 nethunter sudo apt-get install -y dbus-x11 xterm tigervnc-standalone-server x11-xserver-utils || echo '[CTH] ⚠️ apt install timeout/ব্যর্থ — xterm থাকলে fallback-এ ঢুকবো'
               cth_desktop_fix
+            else
+              echo '[CTH] ধাপ 4/6 XFCE/dbus আছে — apt লাগবে না'
             fi
-            echo '[CTH] 🔑 Kali36 পাসওয়ার্ড সিঙ্ক করছি…'
+            echo '[CTH] ধাপ 5/6 Kali36 পাসওয়ার্ড সিঙ্ক (সর্বোচ্চ 30 সেকেন্ড)…'
             rm -f "§ROOTFS/home/kali/.vnc/passwd" "§ROOTFS/root/.vnc/passwd" "§ROOTFS/home/kali/.vnc/.cth-local-sync"
-            printf '%s\n%s\nn\n' '__PASS__' '__PASS__' | timeout 90 nethunter kex passwd
+            printf '%s\n%s\nn\n' '__PASS__' '__PASS__' | timeout 30 nethunter kex passwd
             if [ ! -s "§ROOTFS/home/kali/.vnc/passwd" ] && [ ! -s "§ROOTFS/root/.vnc/passwd" ]; then
               echo '[CTH] ❌ Kali36 সিঙ্ক হয়নি — এই স্ক্রিনের স্ক্রিনশট পাঠাও'; exit 0
             fi
             __MARKER__
             : > "§HOME/kex.log"
             : > "§ROOTFS/home/kali/.vnc/cth-session.log" 2>/dev/null || true
-            echo '[CTH] ⏳ KeX চালু করছি (1280x720)…'
+            echo '[CTH] ধাপ 6/6 KeX চালু করছি 1280x720 (সর্বোচ্চ 60 সেকেন্ড অপেক্ষা)…'
             nohup nethunter kex > "§HOME/kex.log" 2>&1 </dev/null &
             READY=0
-            for i in §(seq 1 45); do
-              if (echo > /dev/tcp/127.0.0.1/5901) 2>/dev/null; then READY=1; break; fi
-              sleep 2
+            for i in §(seq 1 60); do
+              if (echo > /dev/tcp/127.0.0.1/5901) 2>/dev/null; then READY=1; echo "[CTH] ✅ KeX পোর্ট খুলেছে §i সেকেন্ডে"; break; fi
+              if [ §((i % 10)) -eq 0 ]; then echo "[CTH] ⏳ KeX অপেক্ষা §i/60 সেকেন্ড…"; fi
+              sleep 1
             done
-            sleep 8
+            sleep 3
             echo '[CTH] --- XFCE সেশন লগ (শেষ 25 লাইন) ---'
             tail -25 "§ROOTFS/home/kali/.vnc/cth-session.log" 2>/dev/null
             echo '[CTH] --- VNC লগ (শেষ 15 লাইন) ---'
