@@ -1,6 +1,6 @@
 # CTH Kali Terminal
 
-এক অ্যাপে সব: **Terminal + অটো Kali ডাউনলোড/ইনস্টল + Built-in VNC ডেস্কটপ** (আলাদা bVNC লাগবে না)। **v2.5.0**
+এক অ্যাপে সব: **Terminal + অটো Kali ডাউনলোড/ইনস্টল + Built-in VNC ডেস্কটপ** (আলাদা bVNC লাগবে না)। **v2.6.0**
 
 Developer: **MEHEBUB HASAN SHIMUL · CYBER TEAM HELP**
 
@@ -119,3 +119,12 @@ GitHub Actions: `.github/workflows/build-apk.yml` (রিপোতে পেস�
 ## v2.5.0 — Fast performance
 - ডেস্কটপ geometry 1024x600 (কম পিক্সেল = দ্রুত ফ্রেম), pointer move coalesce ~60fps, একটাই sender thread (আগে প্রতি touch-move-এ নতুন thread), bitmap filtering off।
 - **Real phone-এ v2.5.0 এখনো NOT TESTED।**
+
+## v2.6.0 — টুলস স্টোর ২৪৭ টুলস (apt + GitHub)
+- App Store এখন **২৪৭ টুলের ক্যাটালগ**: ডেস্কটপ ৩০, নেটওয়ার্ক ৩০, ওয়েব অডিট ৩৪, OSINT ১২, ফরেনসিক ২০, রিভার্স/Android ১৫, ডিফেন্সিভ ৩১, পাসওয়ার্ড অডিট ৭, ওয়্যারলেস ৭, ডেভ ৩১, সিস্টেম ৩০। এর মধ্যে **apt ১৭৬** + **অফিসিয়াল GitHub রিপো ৭১**।
+- সার্চ বক্স + ক্যাটাগরি চিপ (GitHub আলাদা ফিল্টারসহ), মোট সংখ্যা স্ক্রিনে দেখা যায়, "আরো দেখাও" দিয়ে ধাপে ধাপে লোড (দ্রুত)।
+- প্রতিটা টুলে: বাংলা বিবরণ, ক্যাটাগরি, সাইজ (ছোট/মাঝারি/বড়/খুব বড়), সতর্কতা ট্যাগ (ভারী / rootless-এ সীমিত / শুধু নিজের-অনুমোদিত / GUI), apt প্যাকেজ বা github.com রিপো ঠিকানা, চালানোর কমান্ড।
+- বাটন: **ইনস্টল / আপডেট / খোলো-গাইড / আছে?** — সবই foreground Termux-এ দৃশ্যমান প্রগ্রেসসহ। apt টুলে apt update + install; GitHub টুল অফিসিয়াল রিপো থেকে `~/cth-tools/`-এ ক্লোন, আপডেটে `git pull --ff-only`, জানা Python টুলে requirements ইনস্টল, গাইডে README-র প্রথম অংশ। "ইনস্টল করা টুলস দেখো" বাটনে dpkg + cth-tools তালিকা।
+- নিরাপত্তা: JS থেকে আসা প্রতিটা ফিল্ড native কোডে কঠোর প্যাটার্নে যাচাই হয়, শুধু নির্দিষ্ট কমান্ড টেমপ্লেট চলে — arbitrary shell নয়। Credential-আক্রমণ/ম্যালওয়্যার/deauth টুল রাখা হয়নি; পাসওয়ার্ড টুল শুধু নিজের হ্যাশ অডিটের জন্য লেবেল করা।
+- সৎ সীমা: ARM64 + rootless proot — Windows .exe/x86 চলবে না, monitor mode/WiFi injection/GPU নেই, কিছু apt প্যাকেজ ARM64-তে না থাকলে apt এরর স্ক্রিনেই দেখা যাবে, Go/Rust/C GitHub টুলে README অনুযায়ী বিল্ড লাগতে পারে, ভারী টুল (LibreOffice/Chromium/Ghidra/Wazuh) ধীর ও জায়গা বেশি লাগবে।
+- ডাইরেক্ট ডেস্কটপ, fullscreen, কালো স্ক্রিন মেরামত আগের মতোই আছে। **Real phone-এ v2.6.0 এখনো NOT TESTED** — ডেস্কটপ সত্যিই ওঠে কিনা আগের মতোই ফোনে যাচাই বাকি।

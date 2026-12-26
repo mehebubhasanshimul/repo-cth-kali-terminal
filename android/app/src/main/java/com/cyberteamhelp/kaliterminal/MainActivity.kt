@@ -108,7 +108,7 @@ class MainActivity : AppCompatActivity() {
         web.addJavascriptInterface(Bridge(), "CTHNative")
         val frame = FrameLayout(this); frame.addView(web, FrameLayout.LayoutParams(-1, -1))
         val splash = TextView(this).apply {
-            text = "🐉\nCTH KALI TERMINAL\nv2.5.0 · সরাসরি ডেস্কটপ\nMEHEBUB HASAN SHIMUL · CYBER TEAM HELP"
+            text = "🐉\nCTH KALI TERMINAL\nv2.6.0 · ২৪৭ টুলস + সরাসরি ডেস্কটপ\nMEHEBUB HASAN SHIMUL · CYBER TEAM HELP"
             gravity = Gravity.CENTER; textSize = 24f; setTextColor(Color.WHITE); setBackgroundColor(Color.rgb(3, 20, 13))
         }
         frame.addView(splash, FrameLayout.LayoutParams(-1, -1)); setContentView(frame)
@@ -784,6 +784,76 @@ class MainActivity : AppCompatActivity() {
             Handler(Looper.getMainLooper()).postDelayed(
                 { sendToTermux(DesktopRepair.script(credential.password, credential.syncId, true), background = false) }, 1500)
             return "🖥️ ডেস্কটপ মেরামত শুরু — Termux-এ xstartup/dbus/geometry ঠিক হয়ে লগ দেখা যাবে, শেষে ডেস্কটপ নিজে খুলবে। Termux বন্ধ কোরো না"
+        }
+
+
+        /**
+         * v2.6.0 tool catalog actions. JS sends a spec; every field is
+         * validated against strict patterns here and only fixed command
+         * templates run — no arbitrary shell from JS. Foreground Termux
+         * shows apt/git progress. apt = Kali/Debian ARM64 package;
+         * git = official github.com owner/repo cloned to ~/cth-tools.
+         */
+        @JavascriptInterface fun toolAction(specJson: String): String {
+            if (!installed("com.termux")) return "আগে Termux (F-Droid) ইনস্টল করো"
+            val o = try { JSONObject(specJson) } catch (_: Exception) { return "ভুল টুল তথ্য" }
+            val action = o.optString("action"); val name = o.optString("name").take(60)
+            val method = o.optString("method"); val pkg = o.optString("pkg")
+            val run = o.optString("run"); val req = o.optString("req")
+            if (action !in setOf("install", "update", "open", "check", "checkAll")) return "অজানা অ্যাকশন"
+            if (run.isNotEmpty() && !run.matches(Regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,40}"))) return "ভুল রান কমান্ড"
+            val safeName = name.replace(Regex("[^\\p{L}\\p{N} .+()/-]"), "")
+            val head = shellPrelude() + rootfsGateScript() +
+                "echo '=== CTH টুলস স্টোর: $safeName ==='\n" +
+                "echo '[CTH] শুধু নিজের ডিভাইস/সাইট/অনুমোদিত ল্যাবে ব্যবহার করো। ARM64 + rootless সীমা প্রযোজ্য।'\n"
+            val script = when {
+                action == "checkAll" -> head +
+                    "echo '[CTH] apt প্যাকেজ (dpkg) তালিকার প্রথম অংশ:'\n" +
+                    "nethunter dpkg-query -W -f='\\${Package}\\n' 2>/dev/null | head -100\n" +
+                    "echo '[CTH] GitHub টুলস (~/cth-tools):'\n" +
+                    "nethunter bash -lc 'ls -1 ~/cth-tools 2>/dev/null || echo \"(এখনো কোনো GitHub টুল ক্লোন করা হয়নি)\"'\n"
+                method == "apt" -> {
+                    if (!pkg.matches(Regex("[a-z0-9][a-z0-9+.-]{0,60}"))) return "ভুল apt প্যাকেজ নাম"
+                    when (action) {
+                        "install", "update" -> head +
+                            "echo '[CTH] ধাপ 1/2 apt update…'\n" +
+                            "timeout 600 nethunter sudo apt-get update || echo '[CTH] apt update ব্যর্থ — নেট দেখো'\n" +
+                            "echo '[CTH] ধাপ 2/2 ${if (action == "update") "আপডেট" else "ইনস্টল"}: $pkg (বড় হলে কয়েক মিনিট, Termux বন্ধ কোরো না)…'\n" +
+                            "timeout 1800 nethunter sudo apt-get install -y $pkg && echo '[CTH] ✅ শেষ — ${if (run.isNotEmpty()) "চালাও: $run (ডেস্কটপ অ্যাপ হলে XFCE মেনু)" else "ডেস্কটপের XFCE মেনু থেকে খোলো"}' || echo '[CTH] ❌ ব্যর্থ/timeout — উপরের apt লাইনের স্ক্রিনশট দাও (ARM64 প্যাকেজ না থাকলেও এমন হয়)'\n"
+                        "check" -> head +
+                            "nethunter dpkg -s $pkg 2>/dev/null | grep -E '^(Package|Version|Status):' || echo '[CTH] ❌ $pkg ইনস্টল করা নেই — ইনস্টল বাটন চাপো'\n"
+                        else -> head + // open / guide
+                            if (run.isEmpty()) "echo '[CTH] গাইড: ডেস্কটপে গিয়ে XFCE মেনু থেকে $safeName খোলো। না থাকলে আগে ইনস্টল বাটন চাপো।'\n"
+                            else "echo '[CTH] $safeName চালু করছি (GUI হলে ডেস্কটপে খুলবে, KeX চালু থাকতে হবে)…'\n" +
+                                "timeout 120 nethunter bash -lc 'command -v $run >/dev/null && DISPLAY=:1 $run || echo \"[CTH] ❌ $run পাওয়া যায়নি — আগে ইনস্টল বাটন চাপো\"'\n" +
+                                "echo '[CTH] শেষ। সাহায্য: $run --help'\n"
+                    }
+                }
+                method == "git" -> {
+                    if (!pkg.matches(Regex("[A-Za-z0-9_.-]{1,60}/[A-Za-z0-9_.-]{1,80}"))) return "ভুল GitHub রিপো"
+                    val dir = pkg.substringAfter("/")
+                    val url = "https://github.com/$pkg"
+                    val reqLine = if (req == "pip")
+                        "if [ -f requirements.txt ]; then echo \"[CTH] Python requirements ইনস্টল হচ্ছে…\"; timeout 900 pip3 install --break-system-packages -r requirements.txt || echo \"[CTH] requirements ব্যর্থ — README দেখো\"; fi; "
+                    else ""
+                    when (action) {
+                        "install" -> head +
+                            "echo '[CTH] অফিসিয়াল রিপো: $url'\n" +
+                            "timeout 1200 nethunter bash -lc 'mkdir -p ~/cth-tools && cd ~/cth-tools && if [ -d $dir/.git ]; then echo \"[CTH] আগেই আছে — আপডেট (git pull) হচ্ছে\"; cd $dir && git pull --ff-only; else git clone --depth 1 $url $dir; fi && cd ~/cth-tools/$dir && $reqLine ls | head -20 && echo \"[CTH] ✅ তৈরি: ~/cth-tools/$dir — README পড়ে চালাও${if (run.isNotEmpty()) " ($run)" else ""}\"' || echo '[CTH] ❌ ক্লোন ব্যর্থ — নেট/জায়গা দেখে আবার চাপো, স্ক্রিনশট দাও'\n"
+                        "update" -> head +
+                            "timeout 900 nethunter bash -lc 'cd ~/cth-tools/$dir 2>/dev/null && git pull --ff-only && $reqLine echo \"[CTH] ✅ আপডেট শেষ\" || echo \"[CTH] ❌ আগে ইনস্টল বাটনে ক্লোন করো\"'\n"
+                        "check" -> head +
+                            "nethunter bash -lc 'if [ -d ~/cth-tools/$dir/.git ]; then echo \"[CTH] ✅ আছে: ~/cth-tools/$dir\"; git -C ~/cth-tools/$dir log -1 --oneline; else echo \"[CTH] ❌ ক্লোন করা নেই — ইনস্টল বাটন চাপো\"; fi'\n"
+                        else -> head + // open / guide
+                            "nethunter bash -lc 'cd ~/cth-tools/$dir 2>/dev/null && { pwd; ls | head -30; echo \"--- README (প্রথম অংশ) ---\"; head -60 README.md 2>/dev/null || head -60 README* 2>/dev/null; echo \"[CTH] গাইড: উপরের README অনুযায়ী চালাও${if (run.isNotEmpty()) " — সাধারণ কমান্ড: $run" else ""}. Go/Rust/C টুলে বিল্ড লাগতে পারে (README দেখো)।\"; } || echo \"[CTH] ❌ আগে ইনস্টল বাটনে ক্লোন করো ($url)\"'\n"
+                    }
+                }
+                else -> return "অজানা টুল ধরন"
+            }
+            val i = packageManager.getLaunchIntentForPackage("com.termux")
+            if (i != null) startActivity(i)
+            Handler(Looper.getMainLooper()).postDelayed({ sendToTermux(script, background = false) }, 1200)
+            return "🛒 $safeName: Termux-এ প্রগ্রেস দেখা যাবে"
         }
 
         /** Sends a fixed, allowlisted command to Termux via its official RUN_COMMAND intent. */
